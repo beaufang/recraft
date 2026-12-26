@@ -4,8 +4,6 @@
 
 Recraft 是一款 Obsidian 间隔复习插件。每张卡片都是一篇 Markdown 笔记。你在熟悉的编辑器里写问题、补例子、连回原文，Recraft 根据每次回忆的结果，用 FSRS-6 安排下一次复习。
 
-Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Markdown file. Write a question, recall the answer, then reveal hints and check your reasoning. FSRS-6 schedules your next review. You can also browse freely without changing your schedule.
-
 [安装与上手](#安装与上手)　·　[更新日志](CHANGELOG.md)　·　[English](#installation-and-usage)
 
 ![在 Recraft 卡片库中浏览学习方法、用户研究和阅读笔记，答案默认折叠](docs/images/cards.png)
@@ -107,15 +105,13 @@ Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Mar
 
 ## Installation and usage
 
-Recraft works on desktop and mobile with Obsidian 1.8.0 or later. Once the plugin is listed, open **Settings → Community plugins → Browse**, search for **Recraft**, then select **Install** and **Enable**. Use **Check for updates** in the same settings panel for future releases.
+Recraft turns Markdown notes into flashcards and schedules reviews with FSRS-6 on desktop and mobile.
 
-1. **Create a card.** Select a passage in a note and run `Recraft: Create flashcard from selection`. The passage becomes the answer. Write a question above it in the native editor. Keep the properties at the top of the file.
-2. **Review it.** Run `Recraft: Open review workspace`. Open **草稿** (Drafts), choose **加入复习** (Add to review), then **复习 → 开始复习** (Start review). Recall the answer before pressing Space. Rate your recall with 1–4 or undo the last rating with Z.
-3. **Browse without scheduling.** Run `Recraft: Browse cards without scheduling`. Search by question, filename or tag. Open a card to reveal its answer, swipe between cards on mobile, or open the original note to revise it. Browsing never records a rating.
+1. In Obsidian 1.8.0 or later, open **Settings → Community plugins → Browse**.
+2. Once listed, search for **Recraft**, then select **Install** and **Enable**.
+3. Run `Recraft: Open review workspace` and choose **新建卡片** (New card) to write your first question and answer.
 
-**Privacy.** Recraft scans vault metadata to find cards. It stores scheduling data in note properties and keeps a random local device identifier to separate review logs. It makes no network requests. The optional copy command writes the card format to your clipboard only when you invoke it.
-
-[Full English guide](README.en.md) · [Release history](https://github.com/beaufang/recraft/releases)
+[Full English guide](README.en.md)
 
 ---
 

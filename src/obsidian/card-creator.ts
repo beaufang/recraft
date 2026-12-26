@@ -1,8 +1,11 @@
 import type { App, TFile } from 'obsidian';
 import { containsQuestionBoundary, DEFAULT_HEADING_ALIASES, demoteQuestionHeadings, type RecraftSettings } from '../core';
 import { isExcludedVaultPath, normalizeVaultPath } from './paths';
+import { newCardId } from './frontmatter';
 
 export interface AtomicCardDraft {
+  /** `sr_id`: the caller minted it, so the file is a card from the moment it exists. */
+  readonly id: string;
   readonly question: string;
   readonly template?: Pick<RecraftSettings, 'cardTemplate' | 'headingAliases'>;
   readonly questionHeading?: string;
@@ -46,7 +49,7 @@ export function buildAtomicCardMarkdown(
     || [answer, hint, ...points].some(text => text && containsQuestionBoundary(text, questions));
   const created = draft.created?.trim() || new Date().toISOString();
   const status = question ? draft.status ?? 'draft' : 'draft';
-  const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_status: ' + status];
+  const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_id: ' + JSON.stringify(draft.id), 'sr_status: ' + status];
   for (const field of ['categories', 'tags'] as const) {
     const items = strings(draft[field]);
     if (items.length) yaml.push(field + ':', ...items.map(item => '  - ' + JSON.stringify(item)));
@@ -120,6 +123,7 @@ export async function createTemplateCard(
   const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
     .map(n => String(n).padStart(2, '0')).join('');
   return createAtomicCardFile(app, settings, {
+    id: newCardId(),
     title: '闪卡 ' + stamp.slice(0, 8) + '-' + stamp.slice(8),
     created: now.toISOString(), template: settings, status: settings.defaultCardStatus,
     question: '', answer: selection,

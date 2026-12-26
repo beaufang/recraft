@@ -12,6 +12,7 @@ function isReviewLogEntry(value: unknown): value is ReviewLogEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Record<string, unknown>;
   return typeof entry.ts === 'string' && Number.isFinite(Date.parse(entry.ts))
+    && typeof entry.cardId === 'string' && entry.cardId.trim().length > 0
     && typeof entry.cardPath === 'string' && entry.cardPath.trim().length > 0
     && typeof entry.rating === 'number' && [1, 2, 3, 4].includes(entry.rating)
     && FSRS_LEARNING_STATES.some(state => state === entry.state)
@@ -39,7 +40,7 @@ export function mergeReviewLogs(shards: readonly (readonly ReviewLogEntry[])[]):
   const unique = new Map<string, ReviewLogEntry>();
   for (const shard of shards) {
     for (const entry of shard) {
-      const key = entry.ts + '\0' + entry.cardPath;
+      const key = entry.ts + '\0' + entry.cardId;
       if (!unique.has(key)) unique.set(key, entry);
     }
   }

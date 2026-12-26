@@ -1,13 +1,14 @@
 import { MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import {
-  applyReview, DEFAULT_SETTINGS, isCardOverdue, matchesAdHocScope, resolveCardPolicy,
-  type CardRecord, type CardStatus, type RecraftSettings, type ReschedulePlan, type ReviewOutcome,
+  applyReview, DEFAULT_SETTINGS, findIdConflicts, isCardOverdue, matchesAdHocScope, resolveCardPolicy,
+  type CardRecord, type CardStatus, type IdConflict, type RecraftSettings, type ReschedulePlan,
+  type ReviewOutcome, type UnregisteredCard,
 } from './core';
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
-  extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, resolveInternalLink,
-  type ExpectedCardStatus, readCardRecord, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
-  ReviewLogStore, scanVaultCards, writeCardDueDate, writeCardStatus,
+  extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
+  type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
+  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
@@ -18,6 +19,8 @@ import {
 export default class RecraftPlugin extends Plugin {
   settings: RecraftSettings = { ...DEFAULT_SETTINGS };
   private readonly cardMap = new Map<string, CardRecord>();
+  private readonly unregistered = new Map<string, UnregisteredCard>();
+  private idConflicts: readonly IdConflict[] = [];
   private readonly fileRevisions = new Map<string, number>();
   private contentRevision = 0;
   private contextRevision = 0;
@@ -51,14 +54,14 @@ export default class RecraftPlugin extends Plugin {
     }));
     this.registerEvent(this.app.vault.on('delete', file => {
       this.fileRevisions.delete(file.path);
-      this.cardMap.delete(file.path);
+      this.forget(file.path);
       this.contextRevision++;
       this.refreshOpenViews();
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       this.contextRevision++;
       this.fileRevisions.delete(oldPath);
-      this.cardMap.delete(oldPath);
+      this.forget(oldPath);
       if (file instanceof TFile) {
         this.bumpFileRevision(file.path);
         this.refreshFile(file);
@@ -107,8 +110,9 @@ export default class RecraftPlugin extends Plugin {
             new Notice('该卡片处于待修订状态，请在待修订队列中完成修订恢复。');
             return true;
           }
+          // A note that only calls itself a card gets its identity from this action.
           void this.updateCardStatus(file.path, 'active', undefined, {
-            status: current?.status ?? null, note: current?.note ?? '',
+            status: readLatestCardStatus(this.app, file), note: current?.note ?? '',
           }).then(ok => {
             if (ok) new Notice('已将「' + file.basename + '」加入复习。');
           });
@@ -160,6 +164,10 @@ export default class RecraftPlugin extends Plugin {
       openOriginal: path => this.openNote(path, leaf, 'original'),
       createCard: () => this.createCard(),
       copyAiSpec: () => this.copyAiSpec(),
+      getUnregisteredCards: () => [...this.unregistered.values()].sort((a, b) => a.path.localeCompare(b.path)),
+      getIdConflicts: () => this.idConflicts,
+      registerCards: paths => this.registerCards(paths),
+      renewCardId: path => this.renewCardId(path),
     };
   }
 
@@ -232,13 +240,13 @@ export default class RecraftPlugin extends Plugin {
     const now = new Date();
     try {
       const { outcome, current } = await commitCardReview(this.app, file, previous, disk =>
-        applyReview(disk.fsrs, cardPath, grade, now, {
+        applyReview(disk.fsrs, card.id, grade, now, {
           ...this.settings, desiredRetention: disk.retentionOverride ?? effectiveRetention,
         }));
       this.cardMap.set(cardPath, { ...card, ...current, fsrs: outcome.nextState });
       this.refreshOpenViews();
       const logged = await this.logStore.append({
-        ts: now.toISOString(), cardPath, rating: grade, state: current.fsrs?.state ?? 'new',
+        ts: now.toISOString(), cardId: card.id, cardPath, rating: grade, state: current.fsrs?.state ?? 'new',
         elapsedDays: outcome.elapsedDays, scheduledDays: outcome.scheduledDays, durationMs,
       });
       if (!logged) new Notice('评分已保存，本次未能追加复习日志。');
@@ -263,11 +271,17 @@ export default class RecraftPlugin extends Plugin {
       return false;
     }
     try {
-      await writeCardStatus(this.app, file, status, note, expected);
-      const card = this.cardMap.get(path) ?? readCardRecord(this.app, file, this.settings)
-        ?? { path, title: file.basename, fsrs: null, tags: [], links: [], note: undefined };
-      this.cardMap.set(path, { ...card, status,
-        note: status === 'active' ? undefined : note?.trim() || card.note });
+      // Only a note the index does not know as a card needs an identity; the write itself re-checks the disk.
+      if (!this.cardMap.get(path)) await writeCardId(this.app, file, newCardId());
+      const written = await writeCardStatus(this.app, file, status, note, expected);
+      const card = this.cardMap.get(path)
+        ?? (written && { path, title: file.basename, tags: [], links: [], ...written });
+      if (card) {
+        this.cardMap.set(path, { ...card, status,
+          note: status === 'active' ? undefined : note?.trim() || card.note });
+        this.unregistered.delete(path);
+        this.rebuildConflicts();
+      }
       this.refreshOpenViews();
       return true;
     } catch (error) {
@@ -275,6 +289,39 @@ export default class RecraftPlugin extends Plugin {
         this.refreshFile(file);
         new Notice('卡片状态或批注已在别处更新，已刷新。');
       } else new Notice('未能更新卡片状态，请重试。');
+      return false;
+    }
+  }
+
+  /** Gives every listed note an identity. The user asks for this from the hub; it never happens on sight. */
+  private async registerCards(paths: readonly string[]): Promise<number> {
+    let registered = 0;
+    for (const path of paths) {
+      const file = this.fileFor(path);
+      if (!file) continue;
+      try {
+        if (await writeCardId(this.app, file, newCardId())) registered++;
+      } catch {
+        // A note that cannot be written now must not stop the others.
+      }
+    }
+    new Notice(registered ? `已为 ${registered} 篇笔记登记 ID。` : '未能登记 ID，请检查这些笔记是否可写。');
+    return registered;
+  }
+
+  /** Splits a card that shares its identity with another file into a card of its own. */
+  private async renewCardId(path: string): Promise<boolean> {
+    const file = this.fileFor(path);
+    if (!file) {
+      new Notice('这篇笔记已移除或位于排除目录，未更改 ID。');
+      return false;
+    }
+    try {
+      await writeCardId(this.app, file, newCardId(), true);
+      new Notice('已为「' + file.basename + '」生成新的 ID，它现在是一张独立的卡片。');
+      return true;
+    } catch {
+      new Notice('未能更新 ID，请重试。');
       return false;
     }
   }
@@ -367,19 +414,38 @@ export default class RecraftPlugin extends Plugin {
 
   private rebuildIndex(): void {
     this.cardMap.clear();
-    for (const card of scanVaultCards(this.app, this.settings)) this.cardMap.set(card.path, card);
+    this.unregistered.clear();
+    const scan = scanVaultCards(this.app, this.settings);
+    for (const card of scan.cards) this.cardMap.set(card.path, card);
+    for (const note of scan.unregistered) this.unregistered.set(note.path, note);
+    this.rebuildConflicts();
     this.refreshOpenViews();
   }
 
   private refreshFile(file: TFile, contentChanged = false): void {
-    const record = readCardRecord(this.app, file, this.settings);
+    const scan = scanCardFile(this.app, file, this.settings);
     if (contentChanged) {
-      if (!record && !this.cardMap.has(file.path)) return;
+      if (!scan && !this.cardMap.has(file.path) && !this.unregistered.has(file.path)) return;
       this.contentRevision++;
     }
-    if (record) this.cardMap.set(file.path, record);
-    else this.cardMap.delete(file.path);
+    this.cardMap.delete(file.path);
+    this.unregistered.delete(file.path);
+    if (scan?.kind === 'card') this.cardMap.set(file.path, scan.card);
+    else if (scan?.kind === 'unregistered') this.unregistered.set(file.path, scan.note);
+    this.rebuildConflicts();
     this.refreshOpenViews();
+  }
+
+  /** Forgets a path that was deleted or moved away, then regroups the identities that remain. */
+  private forget(path: string): void {
+    this.cardMap.delete(path);
+    this.unregistered.delete(path);
+    this.rebuildConflicts();
+  }
+
+  /** Cheap enough to run after every index change: it only groups the cards by identity. */
+  private rebuildConflicts(): void {
+    this.idConflicts = findIdConflicts(this.cardMap.values());
   }
 
   /** At most one render per frame: a cold start emits a burst of cache events, one per card. */

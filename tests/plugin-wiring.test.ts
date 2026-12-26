@@ -1,4 +1,4 @@
-import type { App, Command, PluginManifest, WorkspaceLeaf } from 'obsidian';
+import { TFile, type App, type Command, type PluginManifest, type WorkspaceLeaf } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { planSmoothReschedule } from '../src/core';
 import { sessionPool } from '../src/ui/session';
@@ -35,7 +35,7 @@ vi.mock('../src/ui', () => ({
 
 async function setup(options: { separateCache?: boolean; initial?: Record<string, unknown> } = {}) {
   const file = { path: 'Cards/Test.md', basename: 'Test' };
-  const diskFm: Record<string, unknown> = { sr_status: 'active', ...options.initial };
+  const diskFm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active', ...options.initial };
   const cacheFm: Record<string, unknown> = options.separateCache ? { ...diskFm } : diskFm;
   const processFrontMatter = vi.fn(async (_file: unknown, update: (data: typeof diskFm) => void) => update(diskFm));
   const append = vi.fn();
@@ -89,8 +89,9 @@ describe('plugin host', () => {
     expect(host.getCards()[0]?.fsrs).toEqual(outcome?.nextState);
     expect(await host.submitReview(input)).toBeNull();
     expect(processFrontMatter).toHaveBeenCalledTimes(2);
+    // The review belongs to the identity; the path is only there for a person reading the log.
     expect(append).toHaveBeenCalledExactlyOnceWith('.config/plugins/recraft/logs/device-1.jsonl',
-      expect.stringContaining('"rating":3'));
+      expect.stringMatching(/^\{"ts":"[^"]+","cardId":"card-1","cardPath":"Cards\/Test\.md","rating":3,/));
   });
 
   it('allows immediate follow-up rating when MetadataCache lags behind disk processFrontMatter', async () => {
@@ -145,7 +146,7 @@ describe('plugin host', () => {
     diskFm.sr_note = 'remote';
     expect(await host.updateCardStatus(input.cardPath, 'active', undefined, { status: stale.status, note: stale.note }))
       .toBe(false);
-    expect(diskFm).toEqual({ sr_status: 'rewrite', sr_note: 'remote' });
+    expect(diskFm).toEqual({ sr_id: 'card-1', sr_status: 'rewrite', sr_note: 'remote' });
     expect(host.getCards()[0]?.note).toBe('remote');
     expect(notice).toHaveBeenCalledWith('卡片状态或批注已在别处更新，已刷新。');
   });
@@ -258,7 +259,7 @@ describe('plugin host', () => {
     };
     let liveBody = '---\nsr_status: active\n---\n# Test\n#alpha [[Alpha]]';
     const file = { path: 'Cards/Test.md', basename: 'Test' };
-    const diskFm: Record<string, unknown> = { sr_status: 'active', ...initial };
+    const diskFm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active', ...initial };
     const processFrontMatter = vi.fn(async (_file: unknown, update: (data: typeof diskFm) => void) => update(diskFm));
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const on = (name: string, fn: (...args: unknown[]) => void) => listeners.set(name, fn);
@@ -379,6 +380,75 @@ describe('plugin host', () => {
     expect(setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true });
     await host.openInternalLink('Public#Heading|Alias', file.path);
     expect(openFile).toHaveBeenLastCalledWith(dest, { active: false, eState: { subpath: '#Heading' } });
+  });
+
+  it('keeps a note without an identity out of the cards and registers it only on request', async () => {
+    const { host, diskFm, processFrontMatter, emit, file, input } = await setup({ initial: { sr_id: undefined } });
+    expect(host.getCards()).toHaveLength(0);
+    expect(host.getUnregisteredCards()).toEqual([{ path: 'Cards/Test.md', title: 'Test', status: 'active' }]);
+    expect(await host.submitReview(input)).toBeNull();
+    expect(processFrontMatter).not.toHaveBeenCalled();
+    expect(await host.registerCards(['Cards/Test.md', 'Private/Secret.md'])).toBe(1);
+    expect(diskFm.sr_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(notice).toHaveBeenCalledWith('已为 1 篇笔记登记 ID。');
+    // The MetadataCache catches up with the disk and the card appears.
+    emit('changed', file);
+    expect(host.getCards()).toHaveLength(1);
+    expect(host.getUnregisteredCards()).toEqual([]);
+  });
+
+  it('groups cards that share an identity and turns the copy into a card of its own', async () => {
+    const files = [{ path: 'Cards/Original.md', basename: 'Original' }, { path: 'Cards/Copy.md', basename: 'Copy' }];
+    const frontmatter = new Map<string, Record<string, unknown>>([
+      [files[0]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-01' }],
+      [files[1]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-02' }],
+    ]);
+    const processFrontMatter = vi.fn(async (target: unknown, update: (fm: Record<string, unknown>) => void) =>
+      update(frontmatter.get((target as { path: string }).path)!));
+    const on = vi.fn();
+    const app = {
+      vault: { configDir: '.config', on, adapter: { exists: () => true, append: vi.fn() }, getMarkdownFiles: () => files,
+        getFileByPath: (path: string) => files.find(item => item.path === path) },
+      workspace: { on: vi.fn(), onLayoutReady: (ready: () => void) => ready(), getLeavesOfType: () => [] },
+      metadataCache: { on: vi.fn(), getFirstLinkpathDest: () => null,
+        getFileCache: (candidate: unknown) => ({ frontmatter: frontmatter.get((candidate as { path: string }).path) }) },
+      fileManager: { processFrontMatter }, loadLocalStorage: () => 'device-1',
+    } as unknown as App;
+    const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
+    await plugin.onload();
+    const factory = vi.mocked(plugin.registerView).mock.calls[0]![1];
+    const { host } = factory({ parent: {} } as WorkspaceLeaf) as unknown as { host: RecraftViewHost };
+    expect(host.getCards()).toHaveLength(2);
+    expect(host.getIdConflicts())
+      .toMatchObject([{ id: 'twin', cards: [{ path: 'Cards/Original.md' }, { path: 'Cards/Copy.md' }] }]);
+    expect(await host.renewCardId('Cards/Copy.md')).toBe(true);
+    expect(await host.renewCardId('Gone.md')).toBe(false);
+    expect(frontmatter.get('Cards/Original.md')!.sr_id).toBe('twin');
+    expect(notice).toHaveBeenCalledWith('已为「Copy」生成新的 ID，它现在是一张独立的卡片。');
+    // Moving a note carries its identity along.
+    const renewed = frontmatter.get('Cards/Copy.md')!.sr_id;
+    const moved = Object.assign(new TFile(), { path: 'Archive/Copy.md', basename: 'Copy' });
+    frontmatter.set(moved.path, frontmatter.get('Cards/Copy.md')!);
+    const rename = on.mock.calls.find(([name]) => name === 'rename')![1] as (file: unknown, oldPath: string) => void;
+    rename(moved, 'Cards/Copy.md');
+    expect(host.getCards().map(item => [item.path, item.id]))
+      .toEqual([['Cards/Original.md', 'twin'], [moved.path, renewed]]);
+    expect(host.getIdConflicts()).toEqual([]);
+  });
+
+  it('gives a note its identity when it is added to review from the editor', async () => {
+    const { host, commands, active, diskFm, file, processFrontMatter } =
+      await setup({ initial: { sr_id: undefined, sr_status: 'draft' } });
+    active.mockReturnValue({ file });
+    const enroll = commands.find((item: Command) => item.id === 'enroll-current-note')!.checkCallback!;
+    expect(host.getUnregisteredCards()).toEqual([{ path: 'Cards/Test.md', title: 'Test', status: 'draft' }]);
+    expect(enroll(false)).toBe(true);
+    await vi.waitFor(() => expect(host.getCards()).toHaveLength(1));
+    expect(diskFm.sr_status).toBe('active');
+    expect(diskFm.sr_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(host.getUnregisteredCards()).toEqual([]);
+    expect(notice).toHaveBeenCalledWith('已将「Test」加入复习。');
+    expect(processFrontMatter).toHaveBeenCalledTimes(2);
   });
 
   it('requires Markdown focus and rejects private notes and rewrite enrollment', async () => {

@@ -5,7 +5,8 @@ import {
   buildAtomicCardMarkdown, createAtomicCardFile, createTemplateCard, extractSourceNoteMetadata, sanitizeCardFilename,
 } from '../src/obsidian/card-creator';
 
-const draft = { question: ' Why? ', answer: ' Because. ', created: '2026-12-25' };
+const id = '0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d';
+const draft = { id, question: ' Why? ', answer: ' Because. ', created: '2026-12-25' };
 const parse = (markdown: string) => parseCardMarkdown(markdown, { fallbackTitle: 'Missing' });
 
 function mockVault(existing: string[] = []) {
@@ -27,7 +28,7 @@ describe('atomic card creation', () => {
 
   it('produces a plain single-question card with only lazy scheduling metadata', () => {
     const md = buildAtomicCardMarkdown(draft);
-    expect(md).toBe('---\ncreated: "2026-12-25"\nsr_status: draft\n---\n\n# Why?\n\nBecause.\n');
+    expect(md).toBe('---\ncreated: "2026-12-25"\nsr_id: "0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d"\nsr_status: draft\n---\n\n# Why?\n\nBecause.\n');
     expect(parse(md)).toMatchObject({ question: 'Why?', sections: [{ heading: null, content: 'Because.' }] });
   });
 
@@ -109,7 +110,7 @@ describe('atomic card creation', () => {
     });
     expect(md).toContain('categories:\n  - "[[Topic]]"');
     expect(md).toContain('  - "#a: \\"quote\\""\n  - "a\\nb"');
-    expect(md.match(/^sr_.+$/gm)).toEqual(['sr_status: active']);
+    expect(md.match(/^sr_.+$/gm)).toEqual(['sr_id: "0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d"', 'sr_status: active']);
     expect(parse(md)).toMatchObject({
       hint: 'Think', keyPoints: ['One', 'Two'],
       sections: [{ heading: '解析', content: 'Because.\n\n来源：[[Source]]' }],
@@ -170,6 +171,8 @@ describe('native editor templates', () => {
     await createTemplateCard(app, DEFAULT_SETTINGS, '## 问题\nsecret');
     const [path, content] = vault.create.mock.calls[0]!;
     expect(path).toMatch(/^Cards\/闪卡 \d{8}-\d{6}\.md$/);
+    // A new card is a card from its first moment: it carries an identity of its own.
+    expect(content).toMatch(/^sr_id: "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"$/m);
     // Without a question the card waits as a draft, whatever the default status says.
     expect(content).toContain('sr_status: draft');
     expect(content).toContain('## 问题\n\n\n---\n\n## 答案');
@@ -193,6 +196,8 @@ describe('native editor templates', () => {
     }
     await createTemplateCard(app, { ...settings, linkSource: false, inheritSourceMetadata: false }, 'A', source);
     expect(vault.create.mock.calls[1]![1]).not.toMatch(/tags:|Source/);
+    const identity = (markdown: string) => markdown.match(/^sr_id: "(.+)"/m)?.[1];
+    expect(identity(vault.create.mock.calls[1]![1])).not.toBe(identity(vault.create.mock.calls[0]![1]));
     await expect(createTemplateCard(app, settings, 'A', { path: 'Private/Q.md' } as TFile)).rejects.toThrow();
     expect(vault.create).toHaveBeenCalledTimes(2);
   });

@@ -123,6 +123,13 @@
   font-size: var(--rc-small);
 }
 
+/* One shared identity and the cards that claim it. */
+.recraft-conflict {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
 .recraft-pill,
 .recraft-head small,
 .recraft-inbox small {

@@ -4,10 +4,13 @@ Recraft 不内置 AI 功能，但专门为外部 AI（Claude、ChatGPT、本地 
 
 ## 1. 最小生效规则
 
-只要满足以下两点，任意 `.md` 文件放入库中（非排除目录）即可被 Recraft 自动识别：
+只要满足以下三点，任意 `.md` 文件放入库中（非排除目录）即可被 Recraft 自动识别：
 
-1. YAML Frontmatter 中包含 **`sr_status: draft`**（推荐：批量生成先入审阅队列）或 **`sr_status: active`**（直接入池）。
-2. **严禁伪造任何 FSRS 算法字段**（不要写 `sr_due`、`sr_state`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`、`sr_learning_step`）；插件会在首次真实复习时自动初始化。
+1. YAML Frontmatter 中包含 **`sr_id`**：这张卡的身份。每张卡生成一个全新的随机 UUID（有工具就用 `uuidgen` 或 `crypto.randomUUID()`，没有就手写一个），任何两张卡都不能相同，不要递增编号，也不要照抄示例。移动或重命名文件时它保持不变，复习记录按它归属。
+2. YAML Frontmatter 中包含 **`sr_status: draft`**（推荐：批量生成先入审阅队列）或 **`sr_status: active`**（直接入池）。
+3. **严禁伪造任何 FSRS 算法字段**（不要写 `sr_due`、`sr_state`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`、`sr_learning_step`）；插件会在首次真实复习时自动初始化。
+
+只有 `sr_status` 而缺少 `sr_id` 的文件不会被当成卡片：插件在主页提示数量，由用户一键补上 ID。身份只在这些显式动作里写入，扫描本身永不改文件。
 
 ## 2. 推荐 Markdown 结构
 
@@ -15,6 +18,7 @@ Recraft 不内置 AI 功能，但专门为外部 AI（Claude、ChatGPT、本地 
 
 ```markdown
 ---
+sr_id: "<为这张卡新生成的 UUID>"
 sr_status: draft
 categories:
   - "[[Agent]]"
@@ -45,6 +49,7 @@ tags:
 
 ```markdown
 ---
+sr_id: "<为这张卡新生成的 UUID>"
 sr_status: draft
 tags:
   - work/voice

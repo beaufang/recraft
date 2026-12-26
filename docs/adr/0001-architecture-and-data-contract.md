@@ -1,7 +1,7 @@
 # ADR 0001: Recraft 核心架构与数据契约
 
 - **日期**：2026-12-26
-- **状态**：已采纳（Accepted）
+- **状态**：已采纳（Accepted）；决策 1 中「`sr_status` 作为唯一触发键」已由 [ADR 0002](0002-card-identity.md) 取代
 
 ## 背景
 

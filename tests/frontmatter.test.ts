@@ -1,9 +1,9 @@
 import type { App, TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CardConflictError, commitCardReview, extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, writeCardDueDate, writeCardSchedulingState, writeCardStatus,
+  CardConflictError, commitCardReview, extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, readLatestCardStatus, readUnregisteredCard, writeCardDueDate, writeCardId, writeCardSchedulingState, writeCardStatus,
 } from '../src/obsidian/frontmatter';
-import { readCardRecord } from '../src/obsidian/indexer';
+import { readCardRecord, scanCardFile } from '../src/obsidian/indexer';
 import {
   applyReview, buildReviewQueue, DEFAULT_SETTINGS, MIN_FSRS_STABILITY,
   planSmoothReschedule, previewReview, summarizeTopics,
@@ -11,7 +11,7 @@ import {
 
 const file = { path: 'Notes/Q.md', basename: 'Q' } as TFile;
 const scheduled = {
-  sr_status: 'paused', sr_state: 'review', sr_due: '2026-02-01T00:00:00Z', sr_reps: 5,
+  sr_id: 'card-1', sr_status: 'paused', sr_state: 'review', sr_due: '2026-02-01T00:00:00Z', sr_reps: 5,
   sr_stability: 8.17, sr_difficulty: 7.2, sr_last_review: '2026-01-01T00:00:00Z', sr_lapses: 2,
   sr_retention: 0.95, sr_note: ' revise ', question: ' why? ', categories: ['[[Topic]]'],
 };
@@ -31,9 +31,19 @@ describe('card frontmatter', () => {
   it('requires a recognized status and permits lazy scheduling only when no state exists', () => {
     expect(readCardFrontmatter(undefined)).toBeNull();
     expect(readCardFrontmatter({ sr_status: 'archived' })).toBeNull();
-    expect(readCardFrontmatter({ sr_status: 'active' })?.fsrs).toBeNull();
-    expect(readCardFrontmatter({ sr_status: 'active', sr_due: null })?.fsrsError).toBeUndefined();
-    expect(readCardFrontmatter({ sr_status: 'active', sr_learning_step: 0 })?.fsrsError).toBeTruthy();
+    expect(readCardFrontmatter({ sr_status: 'active' })).toBeNull();
+    expect(readCardFrontmatter({ sr_status: 'active', sr_id: '  ' })).toBeNull();
+    expect(readCardFrontmatter({ sr_status: 'active', sr_id: 42 })).toBeNull();
+    expect(readCardFrontmatter({ sr_status: 'active', sr_id: 'x'.repeat(65) })).toBeNull();
+    expect(readCardFrontmatter({ ...scheduled, sr_id: ' card-1 ' })?.id).toBe('card-1');
+    expect(readCardFrontmatter({ ...scheduled, sr_id: 'x'.repeat(64) })?.id).toHaveLength(64);
+    expect(readUnregisteredCard({ sr_status: 'draft' })).toBe('draft');
+    expect(readUnregisteredCard({ sr_status: 'active', sr_id: 'x'.repeat(65) })).toBe('active');
+    expect(readUnregisteredCard(scheduled)).toBeNull();
+    expect(readUnregisteredCard({ sr_status: 'archived' })).toBeNull();
+    expect(readUnregisteredCard(undefined)).toBeNull();
+    expect(readCardFrontmatter({ sr_id: 'card-1', sr_status: 'active', sr_due: null })?.fsrsError).toBeUndefined();
+    expect(readCardFrontmatter({ sr_id: 'card-1', sr_status: 'active', sr_learning_step: 0 })?.fsrsError).toBeTruthy();
     expect(readCardFrontmatter({ ...scheduled, sr_due: 'broken' })?.fsrs).toBeNull();
     expect(readCardFrontmatter({ ...scheduled, sr_stability: Infinity })?.fsrs).toBeNull();
     expect(readCardFrontmatter({ ...scheduled, sr_retention: 1 })?.retentionOverride).toBeUndefined();
@@ -76,7 +86,7 @@ describe('card frontmatter', () => {
   });
 
   it('never rounds stability below FSRS minimum across repeated Again lapses', async () => {
-    const fm: Record<string, unknown> = { sr_status: 'active' };
+    const fm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active' };
     const { app } = host(fm);
     let now = new Date('2026-12-26T09:00:00.000Z');
     for (let i = 0; i < 10; i++) {
@@ -116,7 +126,7 @@ describe('card frontmatter', () => {
   });
 
   it('filters unresolved private paths, encrypted notes and resolved aliases from topics', () => {
-    const { app } = host({ sr_status: 'active', categories: ['[[Private/Secret]]', '[[Lock.mdenc]]', '[[Alias]]'] });
+    const { app } = host({ sr_id: 'card-1', sr_status: 'active', categories: ['[[Private/Secret]]', '[[Lock.mdenc]]', '[[Alias]]'] });
     const record = readCardRecord(app, file, DEFAULT_SETTINGS)!;
     expect(record.links).toEqual(['Body']);
     expect(summarizeTopics([record], DEFAULT_SETTINGS, new Date()).map(topic => topic.label)).toEqual(['Body']);
@@ -126,7 +136,7 @@ describe('card frontmatter', () => {
     const fm = { ...scheduled };
     const { app } = host(fm);
     expect(readLatestCardFrontmatter(app, file)).toEqual({
-      status: 'paused', note: 'revise', questionOverride: 'why?', retentionOverride: 0.95,
+      id: 'card-1', status: 'paused', note: 'revise', questionOverride: 'why?', retentionOverride: 0.95,
       fsrs: { state: 'review', reps: 5, lapses: 2, stability: 8.17, difficulty: 7.2,
         due: scheduled.sr_due, lastReview: scheduled.sr_last_review },
     });
@@ -179,5 +189,39 @@ describe('card frontmatter', () => {
     expect(record?.links).toEqual(['Body', 'Topic', 'Parent', 'A', 'B']);
     expect(record?.properties).toMatchObject({ published: 'true', question: 'why?' });
     expect(record?.properties).not.toHaveProperty('sr_status');
+    expect(record?.properties).not.toHaveProperty('sr_id');
+  });
+
+  it('keeps a note without an identity out of the index and out of every scheduling write', async () => {
+    const fm = { sr_status: 'active' };
+    const { app, processFrontMatter } = host(fm);
+    expect(readCardRecord(app, file, DEFAULT_SETTINGS)).toBeNull();
+    expect(scanCardFile(app, file, DEFAULT_SETTINGS))
+      .toEqual({ kind: 'unregistered', note: { path: file.path, title: 'Q', status: 'active' } });
+    expect(readLatestCardStatus(app, file)).toBe('active');
+    await expect(commitCardReview(app, file, null, () => { throw new Error('must not run'); }))
+      .rejects.toThrow(CardConflictError);
+    await expect(writeCardDueDate(app, file, '2026-03-01T00:00:00Z')).rejects.toThrow(CardConflictError);
+    expect(await writeCardStatus(app, file, 'draft')).toBeNull();
+    expect(fm).toEqual({ sr_status: 'draft' });
+  });
+
+  it('registers a note once and replaces its identity only when forced', async () => {
+    const fm: Record<string, unknown> = { sr_status: 'active' };
+    const { app, processFrontMatter } = host(fm);
+    expect(await writeCardId(app, file, 'card-9')).toBe(true);
+    expect(await writeCardId(app, file, 'card-10')).toBe(false);
+    expect(processFrontMatter).toHaveBeenCalledTimes(2);
+    expect(readCardRecord(app, file, DEFAULT_SETTINGS)?.id).toBe('card-9');
+    expect(await writeCardId(app, file, 'card-11', true)).toBe(true);
+    expect(fm).toEqual({ sr_id: 'card-11', sr_status: 'active' });
+    expect(readLatestCardStatus(app, file)).toBe('active');
+  });
+
+  it('ignores excluded paths before looking at the frontmatter', () => {
+    const { app } = host(scheduled);
+    const hidden = { path: 'Private/Q.md', basename: 'Q' } as TFile;
+    expect(scanCardFile(app, hidden, DEFAULT_SETTINGS)).toBeNull();
+    expect(readCardRecord(app, hidden, DEFAULT_SETTINGS)).toBeNull();
   });
 });

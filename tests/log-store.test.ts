@@ -7,7 +7,7 @@ const { requireApiVersion } = vi.hoisted(() => ({ requireApiVersion: vi.fn(() =>
 vi.mock('obsidian', () => ({ requireApiVersion }));
 
 const entry: ReviewLogEntry = {
-  cardPath: 'Card.md', ts: '2026-01-02T12:00:00Z', rating: 3, state: 'review',
+  cardId: 'card-1', cardPath: 'Card.md', ts: '2026-01-02T12:00:00Z', rating: 3, state: 'review',
   elapsedDays: 2, scheduledDays: 6,
 };
 const logs = '.config/plugins/recraft/logs';
@@ -93,7 +93,7 @@ describe('device-local review logs', () => {
   it('serializes overlapping fallback writes when append is unavailable', async () => {
     const { store, adapter } = host();
     Reflect.deleteProperty(adapter, 'append');
-    const other = { ...entry, cardPath: 'Other.md' };
+    const other = { ...entry, cardId: 'card-2', cardPath: 'Other.md' };
     expect(await Promise.all([store.append(entry), store.append(other)])).toEqual([true, true]);
     expect(await store.readAllMerged()).toEqual([entry, other]);
   });

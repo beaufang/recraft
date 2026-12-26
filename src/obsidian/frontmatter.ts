@@ -2,9 +2,11 @@ import type { App, TFile } from 'obsidian';
 import {
   CARD_STATUSES,
   FSRS_LEARNING_STATES,
+  generateCardId,
   isSameFsrsState,
   isValidFsrsCardState,
   MIN_FSRS_STABILITY,
+  normalizeCardId,
   type CardStatus,
   type FsrsCardState,
   type FsrsLearningState,
@@ -19,6 +21,7 @@ export class CardConflictError extends Error {
 }
 
 export const SR_KEYS = {
+  id: 'sr_id',
   status: 'sr_status',
   due: 'sr_due',
   state: 'sr_state',
@@ -34,6 +37,8 @@ export const SR_KEYS = {
 } as const;
 
 export interface ParsedFrontmatterCard {
+  /** `sr_id`. A card without one is not parsed at all: see `readUnregisteredCard`. */
+  readonly id: string;
   readonly status: CardStatus;
   readonly fsrs: FsrsCardState | null;
   readonly fsrsError?: string;
@@ -83,6 +88,10 @@ export function readCardFrontmatter(
   if (!isCardStatus(rawStatus)) {
     return null;
   }
+  const id = normalizeCardId(frontmatter[SR_KEYS.id]);
+  if (!id) {
+    return null;
+  }
 
   const due = asIsoString(frontmatter[SR_KEYS.due]);
   const state = frontmatter[SR_KEYS.state];
@@ -108,6 +117,7 @@ export function readCardFrontmatter(
   const rawQuestion = frontmatter[SR_KEYS.question];
 
   return {
+    id,
     status: rawStatus,
     fsrs,
     fsrsError: hasSchedule && !fsrs ? 'Invalid FSRS scheduling metadata' : undefined,
@@ -117,6 +127,30 @@ export function readCardFrontmatter(
     questionOverride:
       typeof rawQuestion === 'string' && rawQuestion.trim().length > 0 ? rawQuestion.trim() : undefined,
   };
+}
+
+/** The status of a note that calls itself a card but has no usable `sr_id`; null when the note is not one. */
+export function readUnregisteredCard(frontmatter: Record<string, unknown> | undefined): CardStatus | null {
+  const status = frontmatter?.[SR_KEYS.status];
+  return isCardStatus(status) && !normalizeCardId(frontmatter?.[SR_KEYS.id]) ? status : null;
+}
+
+export function newCardId(): string {
+  return generateCardId(bytes => crypto.getRandomValues(bytes));
+}
+
+/**
+ * Gives a note its identity. Only an explicit user action may call this. Without `force` an existing `sr_id` is
+ * kept and false is returned; with it the id is replaced, which is how a copied card becomes a card of its own.
+ */
+export async function writeCardId(app: App, file: TFile, id: string, force = false): Promise<boolean> {
+  let written = false;
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    if (!force && normalizeCardId(fm[SR_KEYS.id])) return;
+    fm[SR_KEYS.id] = id;
+    written = true;
+  });
+  return written;
 }
 
 function setSchedule(fm: Record<string, unknown>, nextState: FsrsCardState): void {
@@ -138,6 +172,7 @@ function setSchedule(fm: Record<string, unknown>, nextState: FsrsCardState): voi
 }
 
 function checkSchedule(current: ParsedFrontmatterCard | null, expected?: FsrsCardState | null): void {
+  if (!current) throw new CardConflictError('Not a card.');
   if (current?.fsrsError) throw new CardConflictError('Corrupted scheduling metadata.');
   if (expected !== undefined && (current?.status !== 'active' || !isSameFsrsState(current.fsrs, expected))) {
     throw new CardConflictError();
@@ -190,7 +225,8 @@ export async function writeCardStatus(
   status: CardStatus,
   note?: string,
   expected?: ExpectedCardStatus,
-): Promise<void> {
+): Promise<ParsedFrontmatterCard | null> {
+  let written: ParsedFrontmatterCard | null = null;
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     const current = readCardFrontmatter(fm);
     if (expected?.status !== undefined && (current?.status ?? null) !== expected.status) {
@@ -205,11 +241,20 @@ export async function writeCardStatus(
     } else if (status === 'active') {
       delete fm[SR_KEYS.note];
     }
+    // Null when the note still has no identity; the caller decides whether that is an error.
+    written = readCardFrontmatter(fm);
   });
+  return written;
 }
 
 export function readLatestCardFrontmatter(app: App, file: TFile): ParsedFrontmatterCard | null {
   return readCardFrontmatter(app.metadataCache.getFileCache(file)?.frontmatter);
+}
+
+/** The status a note declares, whether or not it has an identity yet. */
+export function readLatestCardStatus(app: App, file: TFile): CardStatus | null {
+  const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+  return readCardFrontmatter(frontmatter)?.status ?? readUnregisteredCard(frontmatter);
 }
 
 export async function writeCardDueDate(

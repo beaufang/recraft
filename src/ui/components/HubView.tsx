@@ -69,6 +69,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
   const [expanded, setExpanded] = useState(false);
   const [budget, setBudget] = useState<SessionBudget>(budgets[2]![1]);
   const [deleting, setDeleting] = useState<string>();
+  const [fixing, setFixing] = useState(false);
   const [, refresh] = useState(0);
   useEffect(() => {
     const timer = new Component();
@@ -78,7 +79,18 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
   }, []);
   const now = new Date();
   const damaged = cards.filter(card => card.fsrsError);
+  const unregistered = host.getUnregisteredCards();
+  const conflicts = host.getIdConflicts();
+  const conflicted = conflicts.reduce((sum, group) => sum + group.cards.length, 0);
   const vacation = settings.vacationMode;
+  async function fix(action: () => Promise<unknown>) {
+    setFixing(true);
+    try {
+      await action();
+    } finally {
+      setFixing(false);
+    }
+  }
   const queue = buildReviewQueue(cards, { ...settings, vacationMode: false }, now);
   const topics = summarizeTopics(cards, settings, now);
   const { savedScopes } = settings;
@@ -131,6 +143,21 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
       前几天还有 {queue.overdueReviewCount} 张待复习
       <button disabled={vacation} onClick={reschedule}>分摊到未来几天<Icon name="arrow-right" /></button>
     </div>}
+    {!!unregistered.length && <div class="recraft-row recraft-between recraft-note">
+      <span>{unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习</span>
+      <button disabled={fixing}
+        onClick={() => void fix(() => host.registerCards(unregistered.map(note => note.path)))}>补上 ID<Icon name="arrow-right" /></button>
+    </div>}
+    {!!conflicts.length && <section class="recraft-note">
+      {conflicted} 张卡片的 ID 与另一张重复，复习记录会混在一起。复制出来的那一张应作为新卡片。
+      {conflicts.map(group => <div key={group.id} class="recraft-conflict">
+        <span class="recraft-muted">{group.id}</span>
+        {group.cards.map(card => <div key={card.path} class="recraft-row recraft-between">
+          <span>{card.path}</span>
+          <button disabled={fixing} onClick={() => void fix(() => host.renewCardId(card.path))}>作为新卡片</button>
+        </div>)}
+      </div>)}
+    </section>}
     {!!damaged.length && <section class="recraft-note">
       以下卡片的调度信息需要修复，已暂时移出复习队列。
       {damaged.map(card => <div key={card.path} class="recraft-row recraft-between">

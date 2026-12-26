@@ -1,6 +1,6 @@
 import type { App, CachedMetadata, TFile } from 'obsidian';
-import type { CardRecord, RecraftSettings } from '../core';
-import { extractCardProperties, readCardFrontmatter } from './frontmatter';
+import type { CardRecord, RecraftSettings, UnregisteredCard } from '../core';
+import { extractCardProperties, readCardFrontmatter, readUnregisteredCard } from './frontmatter';
 import { isExcludedLinkPath, isExcludedVaultPath } from './paths';
 
 function extractTags(frontmatter: Record<string, unknown> | undefined, inlineTags: readonly string[]): string[] {
@@ -74,15 +74,25 @@ export function extractOutgoingLinks(cache: CachedMetadata | null): string[] {
   return [...targets];
 }
 
-export function scanVaultCards(app: App, settings: RecraftSettings): CardRecord[] {
+export interface VaultCardScan {
+  readonly cards: readonly CardRecord[];
+  readonly unregistered: readonly UnregisteredCard[];
+}
+
+/** What one file is to the plugin: a card, a note that calls itself a card but has no identity, or neither. */
+export type CardScan =
+  | { readonly kind: 'card'; readonly card: CardRecord }
+  | { readonly kind: 'unregistered'; readonly note: UnregisteredCard };
+
+export function scanVaultCards(app: App, settings: RecraftSettings): VaultCardScan {
   const cards: CardRecord[] = [];
+  const unregistered: UnregisteredCard[] = [];
   for (const file of app.vault.getMarkdownFiles()) {
-    const record = readCardRecord(app, file, settings);
-    if (record) {
-      cards.push(record);
-    }
+    const scan = scanCardFile(app, file, settings);
+    if (scan?.kind === 'card') cards.push(scan.card);
+    else if (scan?.kind === 'unregistered') unregistered.push(scan.note);
   }
-  return cards;
+  return { cards, unregistered };
 }
 
 function stripInlineCodeSpans(text: string): string {
@@ -205,6 +215,7 @@ export function buildCardRecordFromFrontmatter(
 
   const created = typeof frontmatter?.created === 'string' ? Date.parse(frontmatter.created) : NaN;
   return {
+    id: parsed.id,
     path: file.path,
     title: file.basename,
     createdAt: Number.isFinite(created) ? created : file.stat?.ctime,
@@ -222,10 +233,19 @@ export function buildCardRecordFromFrontmatter(
   };
 }
 
-export function readCardRecord(app: App, file: TFile, settings: RecraftSettings): CardRecord | null {
+export function scanCardFile(app: App, file: TFile, settings: RecraftSettings): CardScan | null {
   if (isExcludedVaultPath(file.path, settings.excludedFolders)) {
     return null;
   }
-  const cache = app.metadataCache.getFileCache(file);
-  return buildCardRecordFromFrontmatter(app, file, cache?.frontmatter, settings);
+  const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+  // Checked before the record is built: resolving a note's links is the expensive part, and such a note has no record.
+  const status = readUnregisteredCard(frontmatter);
+  if (status) return { kind: 'unregistered', note: { path: file.path, title: file.basename, status } };
+  const card = buildCardRecordFromFrontmatter(app, file, frontmatter, settings);
+  return card ? { kind: 'card', card } : null;
+}
+
+export function readCardRecord(app: App, file: TFile, settings: RecraftSettings): CardRecord | null {
+  const scan = scanCardFile(app, file, settings);
+  return scan?.kind === 'card' ? scan.card : null;
 }

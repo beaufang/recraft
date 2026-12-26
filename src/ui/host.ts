@@ -1,8 +1,8 @@
 import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
-  AdHocScope, CardRecord, CardStatus, ContextLink, FsrsCardState, RecraftSettings,
-  ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget,
+  AdHocScope, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
+  ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget, UnregisteredCard,
 } from '../core';
 
 export type WorkspaceTab = 'hub' | 'browse' | 'review' | 'drafts' | 'rewrite';
@@ -45,6 +45,14 @@ export interface RecraftViewHost {
   openContextNote(notePath: string): Promise<void>;
   createCard(): void;
   copyAiSpec(): Promise<void>;
+  /** Notes that call themselves cards but have no `sr_id` yet. */
+  getUnregisteredCards(): readonly UnregisteredCard[];
+  /** Groups of cards that share one `sr_id`. */
+  getIdConflicts(): readonly IdConflict[];
+  /** Gives each note a fresh identity. */
+  registerCards(paths: readonly string[]): Promise<number>;
+  /** Gives one card a fresh identity so it stops sharing another card's. */
+  renewCardId(path: string): Promise<boolean>;
 }
 
 export interface WorkspaceProps {

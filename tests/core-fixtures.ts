@@ -18,7 +18,8 @@ export function review(overrides: Partial<FsrsCardState> = {}): FsrsCardState {
 
 export function card(title: string, overrides: Partial<CardRecord> = {}): CardRecord {
   return {
-    title, path: title + '.md', status: 'active', fsrs: null, tags: [], links: [], ...overrides,
+    // Cards with different titles are different cards; a test that wants twins passes one id twice.
+    id: 'id-' + title, title, path: title + '.md', status: 'active', fsrs: null, tags: [], links: [], ...overrides,
   };
 }
 

@@ -19,7 +19,16 @@ export interface FsrsCardState {
   readonly learningStep?: number;
 }
 
+/** A note that declares itself a card with `sr_status` but carries no `sr_id`. It stays out of every queue until the user registers it. */
+export interface UnregisteredCard {
+  readonly path: string;
+  readonly title: string;
+  readonly status: CardStatus;
+}
+
 export interface CardRecord {
+  /** `sr_id`: the card's identity. It survives moving or renaming the note, and the review log is attributed to it. */
+  readonly id: string;
   readonly createdAt?: number;
   readonly modifiedAt?: number;
   readonly path: string;
@@ -155,6 +164,8 @@ export interface ContextLink {
 
 export interface ReviewLogEntry {
   readonly ts: string;
+  /** `sr_id` at review time. A review belongs to this, not to the path; the path only helps a person read the log. */
+  readonly cardId: string;
   readonly cardPath: string;
   readonly rating: ReviewGrade;
   readonly state: FsrsLearningState;

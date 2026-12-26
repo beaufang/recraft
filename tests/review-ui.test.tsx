@@ -3,7 +3,10 @@ import type { App, TFile } from 'obsidian';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type RecraftSettings, type ReviewOutcome, type SavedScope } from '../src/core';
+import {
+  applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type IdConflict, type RecraftSettings,
+  type ReviewOutcome, type SavedScope, type UnregisteredCard,
+} from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
 import { App as RecraftApp } from '../src/ui/App';
 import { orderCards } from '../src/ui/components/useBrowseCards';
@@ -100,7 +103,7 @@ afterAll(() => {
 
 function fixture() {
   const file = { path: 'Test.md' } as TFile;
-  const fm: Record<string, unknown> = { sr_status: 'active' };
+  const fm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active' };
   const leaf = { view: { containerEl: root } };
   const app = {
     workspace: { getActiveViewOfType: () => ({ leaf }) },
@@ -117,6 +120,8 @@ function fixture() {
   const host = {
     getViewLeaf: () => leaf, getCardRevision: () => 0, readCardMarkdown, submitReview, openCardForEdit, openInternalLink, resolveContextLinks: () => [],
     updateCardStatus: vi.fn(async () => true),
+    getUnregisteredCards: vi.fn((): UnregisteredCard[] => []), getIdConflicts: vi.fn((): IdConflict[] => []),
+    registerCards: vi.fn(async () => 0), renewCardId: vi.fn(async () => true),
   } as unknown as RecraftViewHost;
   const updateSettings = vi.fn(async (_patch: Partial<RecraftSettings>) => true);
   (host as unknown as { updateSettings: typeof updateSettings }).updateSettings = updateSettings;
@@ -133,7 +138,9 @@ function fixture() {
   }
   const remote = (time: Date) => commitCardReview(app, file, null, () => applyReview(null, file.path, 3, time));
   const updateCardStatus = host.updateCardStatus as unknown as ReturnType<typeof vi.fn>;
-  return { fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown, updateSettings, updateCardStatus };
+  return {
+    fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown, updateSettings, updateCardStatus, host,
+  };
 }
 
 describe('live review workspace', () => {
@@ -153,7 +160,7 @@ describe('live review workspace', () => {
     expect(root.querySelector<HTMLInputElement>('.recraft-check input')?.checked).toBe(true);
     expect(root.textContent).not.toContain('secret');
     expect(submitReview).not.toHaveBeenCalled();
-    expect(fm).toEqual({ sr_status: 'active' });
+    expect(fm).toEqual({ sr_id: 'card-1', sr_status: 'active' });
   });
 
   it('explains a leech with its lapse count, moves it to rewrite on R and continues on Enter', async () => {
@@ -217,7 +224,7 @@ describe('live review workspace', () => {
     await act(() => button('跳过').click());
     expect(root.textContent).toContain('已处理 0 张 · 跳过 1 张');
     expect(submitReview).not.toHaveBeenCalled();
-    expect(fm).toEqual({ sr_status: 'active' });
+    expect(fm).toEqual({ sr_id: 'card-1', sr_status: 'active' });
     await act(() => { render(null, root); });
     await session();
     expect(button('揭晓答案')).toBeTruthy();
@@ -380,6 +387,37 @@ describe('live review workspace', () => {
     expect(root.textContent).not.toContain('目标 95%');
     button('打开修复').click();
     expect(openCardForEdit).toHaveBeenCalledWith('Damaged.md');
+  });
+
+  it('names the notes that lack an identity and registers them only on request', async () => {
+    const { props, host } = fixture();
+    vi.mocked(host.getUnregisteredCards).mockReturnValue([
+      { path: 'Cards/B.md', title: 'B', status: 'draft' }, { path: 'Cards/A.md', title: 'A', status: 'active' },
+    ]);
+    await act(() => {
+      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
+    });
+    expect(root.textContent).toContain('2 篇笔记有卡片状态但缺少 ID，暂不参与复习');
+    expect(host.registerCards).not.toHaveBeenCalled();
+    await act(() => { button('补上 ID').click(); });
+    expect(host.registerCards).toHaveBeenCalledWith(['Cards/B.md', 'Cards/A.md']);
+  });
+
+  it('lists the cards that share an identity and lets the copy become a card of its own', async () => {
+    const { props, host } = fixture();
+    vi.mocked(host.getIdConflicts).mockReturnValue([
+      { id: 'twin', cards: [card('Original'), card('Copy', { path: 'Cards/Copy.md' })] },
+    ]);
+    await act(() => {
+      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
+    });
+    expect(root.textContent).toContain('2 张卡片的 ID 与另一张重复');
+    expect(root.textContent).toContain('twin');
+    // The copy is the last row of its group; either row can be chosen.
+    const rows = [...root.querySelectorAll('button')].filter(node => node.textContent?.includes('作为新卡片'));
+    expect(rows).toHaveLength(2);
+    await act(() => { rows[1]!.click(); });
+    expect(host.renewCardId).toHaveBeenCalledExactlyOnceWith('Cards/Copy.md');
   });
 
   it('clears and disables retention when the last filter is removed', async () => {

@@ -115,9 +115,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
       {vacation ? <p>假期中，复习记录会为你保留。</p> : ready ? <div class="recraft-counts">
         {([['due', '到期', queue.dueReviewCount], ['short', '短期巩固', queue.shortTermCount],
           ['new', '新卡', queue.newCardCount]] as const).map(([status, label, count]) =>
-          <button key={status} onClick={() => navigate('browse', { status })}>
-            {label}<b>{count}</b><Icon name="chevron-right" />
-          </button>)}
+          <button key={status} onClick={() => navigate('browse', { status })}>{label}<b>{count}</b></button>)}
       </div> : <p>{!cards.length ? '新建一张问答卡，或在笔记里选中文字创建卡片。' :
         waiting ? '短期复习还未到时间，也可以提前巩固。' : '没有到期的卡片，可以整理草稿或添加新卡。'}</p>}
       <div class="recraft-row recraft-between recraft-start">

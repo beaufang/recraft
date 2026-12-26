@@ -225,7 +225,6 @@
   gap: 6px;
 }
 
-.recraft-counts .recraft-icon { --icon-size: 13px; }
 .recraft-counts b { color: var(--rc-text); font-weight: 600; }
 .recraft-start { margin-top: 24px; gap: 16px; }
 .recraft-start button.mod-cta { min-width: 148px; min-height: 44px; font-size: var(--rc-body); gap: 21px; }

@@ -1,4 +1,4 @@
-import { Component } from 'obsidian';
+import { Component, Notice } from 'obsidian';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { buildReviewQueue, isBudgetReached, type CardRecord, type FsrsCardState, type ReviewOutcome } from '../../core';
 import type { SessionOptions, WorkspaceProps } from '../host';
@@ -92,6 +92,18 @@ export function ReviewSessionView(props: Props) {
     setQueueTime(updated);
   }
 
+  // A card without a question cannot be reviewed: it goes back to the drafts and the session moves on.
+  function blankQuestion(previous: CardRecord) {
+    setSkipped(paths => new Set(paths).add(previous.path));
+    setManualEarlyPath(null);
+    setCurrent(undefined);
+    setQueueTime(new Date());
+    if (previous.status !== 'active') return;
+    void host.updateCardStatus(previous.path, 'draft', '还没有问题', { status: previous.status }).then(ok => {
+      if (ok) new Notice(`「${previous.title}」还没有问题，已移回草稿待审。`);
+    });
+  }
+
   function moveToRewrite() {
     if (!leech || busy) return;
     setBusy(true);
@@ -119,6 +131,7 @@ export function ReviewSessionView(props: Props) {
         setRefresh(value => value + 1);
         setQueueTime(new Date());
       }}
+      blank={() => blankQuestion(card)}
       skip={() => {
         setSkipped(paths => new Set(paths).add(card.path));
         setManualEarlyPath(null);

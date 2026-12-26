@@ -12,6 +12,7 @@ import { ReviewSessionView } from '../src/ui/components/ReviewSessionView';
 import { SavedScopeEditor } from '../src/ui/components/SavedScopeEditor';
 import { SmoothReschedulePanel } from '../src/ui/components/SmoothReschedulePanel';
 import { HubView } from '../src/ui/components/HubView';
+import { DraftTriageView } from '../src/ui/components/DraftTriageView';
 import type { RecraftViewHost, SubmitReviewInput, WorkspaceProps } from '../src/ui/host';
 import { card, review, scope } from './core-fixtures';
 
@@ -55,6 +56,7 @@ const { FakeMenu } = vi.hoisted(() => {
 
 vi.mock('obsidian', () => ({
   setIcon: vi.fn(),
+  Notice: class { constructor(public message: string) {} },
   ItemView: class {},
   Menu: FakeMenu,
   Component: class {
@@ -188,6 +190,25 @@ describe('live review workspace', () => {
     await act(() => { key('Enter'); });
     expect(root.textContent).not.toContain('这张卡已经忘了');
     expect(updateCardStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an active card without a question back to the drafts instead of reviewing it', async () => {
+    const { session, readCardMarkdown, updateCardStatus, submitReview } = fixture();
+    readCardMarkdown.mockResolvedValue('# 闪卡 20261226-170517\n\n## 问题\n\n---\n\n## 解析\nsecret');
+    await session();
+    expect(updateCardStatus).toHaveBeenCalledWith('Test.md', 'draft', '还没有问题', { status: 'active' });
+    expect(button('揭晓答案')).toBeUndefined();
+    expect(root.textContent).toContain('本轮已结束');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps a draft without a question out of the review queue until it is written', async () => {
+    const { props, readCardMarkdown } = fixture();
+    readCardMarkdown.mockResolvedValue('## 问题\n\n---\n\n## 解析\nsecret');
+    await act(() => { render(<DraftTriageView {...props} cards={[card('Blank', { status: 'draft' })]} />, root); });
+    await act(async () => { await Promise.resolve(); });
+    expect(root.textContent).toContain('还没有问题');
+    expect(button('加入复习').disabled).toBe(true);
   });
 
   it('skips only for this session without rating or consuming the review budget', async () => {

@@ -1,5 +1,5 @@
 import { useShortcuts } from '../useShortcuts';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   isSameFsrsState, previewReview, resolveCardPolicy, type CardRecord,
   type CardStatus, type ReviewGrade, type ReviewOutcome,
@@ -17,6 +17,8 @@ interface Props extends WorkspaceProps {
   counter: string;
   scopeLabel: string;
   skip: () => void;
+  /** The card has no question of its own; the session takes it out of the queue. */
+  blank: () => void;
   busy: boolean;
   writing: boolean;
   setWriting: (value: boolean) => void;
@@ -43,6 +45,9 @@ export function ReviewCard(props: Props) {
   const [showContext, setShowContext] = useState(false);
   const lock = useRef(false);
   const parsed = useCardContent(props, card);
+  const questionFromTitle = parsed?.questionFromTitle === true;
+  const { blank } = props;
+  useEffect(() => { if (questionFromTitle) blank(); }, [questionFromTitle, blank]);
   const points = parsed?.keyPoints ?? [];
   const pointKeys = makeKeyPointKeys(points);
   const sections = parsed?.sections ?? [];

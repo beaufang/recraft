@@ -159,15 +159,24 @@ describe('atomic card creation', () => {
 });
 
 describe('native editor templates', () => {
+  it('keeps the default status for a card that has a question', () => {
+    const md = buildAtomicCardMarkdown({ ...draft, status: 'active' });
+    expect(md).toContain('sr_status: active');
+    expect(buildAtomicCardMarkdown({ ...draft, status: 'active', question: '  ' })).toContain('sr_status: draft');
+  });
+
   it('keeps selected text on the back even before a question is typed', async () => {
     const { app, vault } = mockVault();
     await createTemplateCard(app, DEFAULT_SETTINGS, '## 问题\nsecret');
     const [path, content] = vault.create.mock.calls[0]!;
     expect(path).toMatch(/^Cards\/闪卡 \d{8}-\d{6}\.md$/);
-    expect(content).toContain('sr_status: active');
+    // Without a question the card waits as a draft, whatever the default status says.
+    expect(content).toContain('sr_status: draft');
     expect(content).toContain('## 问题\n\n\n---\n\n## 答案');
     expect(parse(content).question).toBe('Missing');
+    expect(parse(content).questionFromTitle).toBe(true);
     expect(parse(content.replace('## 问题\n', '## 问题\nWhy?')).question).toBe('Why?');
+    expect(parse(content.replace('## 问题\n', '## 问题\nWhy?')).questionFromTitle).toBe(false);
     expect(parse(content).sections[0]?.content).toBe('secret');
   });
 

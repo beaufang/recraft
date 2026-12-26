@@ -119,7 +119,7 @@ function GalleryItem(props: WorkspaceProps & {
   const parsed = useCardContent(props, card);
   const tile = useRef<HTMLElement>(null);
   const folder = card.path.split('/').slice(-2, -1)[0];
-  const empty = parsed?.hasExplicitSplit && parsed.question === card.title && /^闪卡 [0-9]{8}-[0-9]{6}/.test(card.title);
+  const empty = parsed?.questionFromTitle === true;
 
   // Size changes that come without a DOM mutation, such as an image that finishes loading.
   useLayoutEffect(() => {

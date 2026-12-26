@@ -45,7 +45,8 @@ export function buildAtomicCardMarkdown(
   const explicit = !!draft.template || multiline || Boolean(hint) || points.length > 0
     || [answer, hint, ...points].some(text => text && containsQuestionBoundary(text, questions));
   const created = draft.created?.trim() || new Date().toISOString();
-  const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_status: ' + (draft.status ?? 'draft')];
+  const status = question ? draft.status ?? 'draft' : 'draft';
+  const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_status: ' + status];
   for (const field of ['categories', 'tags'] as const) {
     const items = strings(draft[field]);
     if (items.length) yaml.push(field + ':', ...items.map(item => '  - ' + JSON.stringify(item)));

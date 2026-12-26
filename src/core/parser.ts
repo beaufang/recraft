@@ -268,6 +268,7 @@ export function parseCardMarkdown(markdown: string, options: ParseCardOptions): 
       keyPoints: classified.keyPoints,
       sections: classified.sections,
       hasExplicitSplit: true,
+      questionFromTitle: !(options.questionOverride?.trim() || questionBlock?.content?.trim()),
     };
   }
 
@@ -279,6 +280,7 @@ export function parseCardMarkdown(markdown: string, options: ParseCardOptions): 
       keyPoints: classified.keyPoints,
       sections: classified.sections,
       hasExplicitSplit: true,
+      questionFromTitle: !(options.questionOverride?.trim() || ruleSplit.before.trim()),
     };
   }
 
@@ -293,5 +295,6 @@ export function parseCardMarkdown(markdown: string, options: ParseCardOptions): 
     keyPoints: classified.keyPoints,
     sections: classified.sections,
     hasExplicitSplit: false,
+    questionFromTitle: false,
   };
 }

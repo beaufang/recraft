@@ -47,6 +47,8 @@ export interface ParsedCard {
   readonly keyPoints: readonly string[];
   readonly sections: readonly RevealSection[];
   readonly hasExplicitSplit: boolean;
+  /** The note has no question of its own; its title stands in. Such a card is not ready to review. */
+  readonly questionFromTitle: boolean;
 }
 
 export interface HeadingAliases {

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import type { SavedScope } from '../core';
 import type { BrowseFilter, NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
+import { InsightsView } from './components/InsightsView';
 import { BrowseView } from './components/BrowseView';
 import { HubView } from './components/HubView';
 import { IdentityPanel } from './components/IdentityPanel';
@@ -54,7 +55,8 @@ export function App(props: AppProps) {
         start={options => { setSession(options); navigate('review'); }}
         editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}
         identity={() => setPanel({ kind: 'identity' })}>
-        {tab === 'drafts' ? <DraftTriageView {...props} />
+        {tab === 'insights' ? <InsightsView {...props} />
+          : tab === 'drafts' ? <DraftTriageView {...props} />
           : tab === 'rewrite' ? <RewriteQueueView {...props} />
           : panel?.kind === 'scope' ? <SavedScopeEditor scope={panel.scope} save={save} close={close} />
           : panel?.kind === 'reschedule' ? <SmoothReschedulePanel {...props} close={close} />

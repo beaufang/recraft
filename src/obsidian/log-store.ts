@@ -1,5 +1,5 @@
 import { requireApiVersion, type App, type DataAdapter } from 'obsidian';
-import { mergeReviewLogs, parseReviewLogJsonl, serializeReviewLogEntry, type ReviewLogEntry } from '../core';
+import { mergeReviewLogs, parseReviewLogJsonl, serializeReviewLogEntry, type ReviewHistory, type ReviewLogEntry } from '../core';
 
 const DEVICE_KEY = 'recraft-device-id';
 
@@ -64,19 +64,26 @@ export class ReviewLogStore {
   }
 
   async readAllMerged(): Promise<ReviewLogEntry[]> {
+    return (await this.readHistory()).entries;
+  }
+
+  async readHistory(): Promise<ReviewHistory> {
     await this.pending;
     const { adapter } = this.app.vault;
-    if (!await adapter.exists(this.directory)) return [];
+    const report: ReviewHistory = { files: 0, failed: 0, invalid: 0, legacy: 0, conflicts: 0, duplicates: 0, entries: [] };
+    if (!await adapter.exists(this.directory)) return report;
     const { files } = await adapter.list(this.directory);
     const shards: ReviewLogEntry[][] = [];
     for (const path of files.sort()) {
       if (!path.endsWith('.jsonl')) continue;
+      report.files++;
       try {
-        shards.push(parseReviewLogJsonl(await adapter.read(path)));
+        shards.push(parseReviewLogJsonl(await adapter.read(path), report));
       } catch {
-        // Sync may remove a shard between listing and reading it.
+        report.failed++;
       }
     }
-    return mergeReviewLogs(shards);
+    report.entries = mergeReviewLogs(shards, report);
+    return report;
   }
 }

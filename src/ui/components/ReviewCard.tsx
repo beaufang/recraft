@@ -1,3 +1,4 @@
+import { useSwipe } from '../useSwipe';
 import { useShortcuts } from '../useShortcuts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -116,6 +117,24 @@ export function ReviewCard(props: Props) {
     return true;
   });
 
+  const swipe = useSwipe(left => {
+    if (!parsed || busy || writing || externallyUpdated || questionFromTitle) return;
+    const action = left ? settings.swipeLeft : settings.swipeRight;
+    if (action === 'expand') expandAll();
+    if (action === 'reveal') reveal();
+    if (action === 'skip') props.skip();
+    if (action === 'rewrite') setWriting(true);
+    if (action === 'hint') {
+      if (revealed) collapse();
+      else if (parsed.hint) setHint(!hint);
+    }
+  });
+  function collapse() {
+    setRevealed(false);
+    setVisible(0);
+    setHint(false);
+    setShowContext(false);
+  }
   const canExpand = visible < sections.length;
   const canExpandAll = sections.length > 0 && (points.length > 0 || sections.length > 1);
   const controls = <div class="recraft-row recraft-controls">
@@ -127,7 +146,7 @@ export function ReviewCard(props: Props) {
     </button>}
     {parsed && canExpandAll && (!revealed || sections.length - visible > 1) &&
       <button aria-keyshortcuts="A" onClick={expandAll}>全部展开<kbd>A</kbd></button>}
-    {revealed && <button onClick={() => { setRevealed(false); setVisible(0); setHint(false); setShowContext(false); }}>
+    {revealed && <button onClick={collapse}>
       <Icon name="eye-off" />收起答案
     </button>}
   </div>;
@@ -161,7 +180,7 @@ export function ReviewCard(props: Props) {
     </header>
     <div class={'recraft-review ' + (revealed ? 'is-revealed' : 'is-recalling')}>
       <div class="recraft-canvas">
-        <article class="recraft-reading">
+        <article class="recraft-reading" {...swipe}>
           {parsed ? <>
             <div class="recraft-caption recraft-meta">
               <Icon name="layers" />{!card.fsrs || card.fsrs.state === 'new' ? '新卡' :

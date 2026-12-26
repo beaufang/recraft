@@ -94,6 +94,14 @@ describe('plugin host', () => {
       expect.stringMatching(/^\{"ts":"[^"]+","cardId":"card-1","cardPath":"Cards\/Test\.md","rating":3,/));
   });
 
+  it('never attributes a rating to an identity replaced before the atomic write', async () => {
+    const { host, diskFm, append, input } = await setup({ separateCache: true });
+    diskFm.sr_id = 'different-card';
+    expect(await host.submitReview(input)).toBeNull();
+    expect(diskFm.sr_reps).toBeUndefined();
+    expect(append).not.toHaveBeenCalled();
+  });
+
   it('allows immediate follow-up rating when MetadataCache lags behind disk processFrontMatter', async () => {
     const { host, append, input, cacheFm, diskFm } = await setup({ separateCache: true });
     const first = await host.submitReview({ ...input, grade: 1 });

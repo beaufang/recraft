@@ -1,11 +1,11 @@
 import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
-  AdHocScope, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
+  AdHocScope, FitRequest, FitResult, ReviewHistory, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
   ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget, UnregisteredCard,
 } from '../core';
 
-export type WorkspaceTab = 'hub' | 'browse' | 'review' | 'drafts' | 'rewrite';
+export type WorkspaceTab = 'hub' | 'insights' | 'browse' | 'review' | 'drafts' | 'rewrite';
 
 export interface BrowseFilter {
   topic?: string;
@@ -26,6 +26,8 @@ export interface SubmitReviewInput {
 }
 
 export interface RecraftViewHost {
+  readHistory(): Promise<ReviewHistory>;
+  train?: (request: FitRequest, signal: AbortSignal) => Promise<FitResult>;
   getSettings(): RecraftSettings;
   updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
   getCards(): readonly CardRecord[];

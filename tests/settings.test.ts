@@ -28,6 +28,7 @@ describe('mergeSettings', () => {
       headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
     });
     expect(settings).toEqual({
+      swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null,
       cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,
       excludedFolders: ['Secret'], defaultCardFolder: 'My cards', desiredRetention: 0.97,
       maximumInterval: 90, enableFuzz: false, enableShortTerm: false, learningSteps: ['5m', '2h'],
@@ -40,6 +41,13 @@ describe('mergeSettings', () => {
     expect(mergeSettings(settings)).toEqual(settings);
     expect(mergeSettings({ excludedFolders: [], desiredRetention: 0.7, dayRolloverHour: 23 }))
       .toMatchObject({ excludedFolders: [], desiredRetention: 0.7, dayRolloverHour: 23 });
+  });
+
+  it('keeps touch preferences and rollback weights, but rejects unsupported actions', () => {
+    const options = { swipeLeft: 'skip', swipeRight: 'expand', browseSwipe: 'reverse', previousWeights: FSRS6_DEFAULT_WEIGHTS };
+    expect(mergeSettings(options)).toMatchObject(options);
+    expect(mergeSettings({ swipeLeft: 'grade', swipeRight: 'delete', browseSwipe: 'unknown', previousWeights: [1] }))
+      .toMatchObject({ swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null });
   });
 
   it('rejects out-of-range model weights and invalid or stale vacation timestamps', () => {

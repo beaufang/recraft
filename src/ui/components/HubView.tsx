@@ -31,6 +31,7 @@ export function HubView(props: Props) {
   const tabs = [
     ['hub', '复习', 'layers', 0],
     ['browse', '浏览', 'book-open', 0],
+    ['insights', '洞察', 'chart-no-axes-combined', 0],
     ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length],
     ['rewrite', '待修订', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
   ] as const;

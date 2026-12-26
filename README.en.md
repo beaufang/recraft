@@ -28,6 +28,14 @@ Use **Browse cards without scheduling** to open the full library, or click a due
 - In single-card mode, press Space to flip. Use the arrow keys or swipe to switch cards. Each card opens with the answer hidden.
 - Click the file icon or press O in single-card mode to open the Markdown note. It opens side by side on desktop when at least 960 px are available, or in a separate tab on mobile and in narrow windows.
 
+## Learning insights
+
+Open **洞察** or run **Open learning insights**. Explore trends, compare topics, inspect the next seven days and open the rating history for a day. Select **全部** in history to include older records. The dashboard counts recall only for reviews in the review state. It requires 20 such ratings to show retention. Time estimates require 20 timed ratings and exclude idle periods longer than ten minutes.
+
+Desktop training uses an offline FSRS-6 worker. It requires at least 500 cross-day training samples and 100 later validation samples from complete histories. Only a lower validation log loss enables confirmation. Applying weights affects future ratings. Restore the default or the previous custom weights from the same panel. Mobile clients use weights synced with plugin settings.
+
+Configure horizontal swipes in **触屏手势**. By default, swipe left to reveal progressively and right for a hint or to hide the answer. Browsing can reverse or disable swipes. Gestures never submit ratings.
+
 ## Development
 
 ```bash

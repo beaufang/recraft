@@ -1,3 +1,4 @@
+import { optimizerBundle, optimizerNotices } from './scripts/optimizer-bundle.mjs';
 import { build, context } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { writeBundle } from './scripts/bundle-css.mjs';
@@ -6,6 +7,8 @@ const root = fileURLToPath(new URL('./', import.meta.url));
 const watch = process.argv.includes('--watch');
 
 const options = {
+  banner: { js: optimizerNotices() },
+  define: { RECRAFT_OPTIMIZER: JSON.stringify(await optimizerBundle()) },
   absWorkingDir: root,
   entryPoints: ['src/main.ts'],
   bundle: true,

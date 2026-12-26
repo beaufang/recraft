@@ -1,4 +1,5 @@
-import { MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
+import { runOptimizer } from './obsidian/optimizer';
+import { Platform, MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import {
   applyReview, DEFAULT_SETTINGS, findIdConflicts, isCardOverdue, matchesAdHocScope, resolveCardPolicy,
   type CardRecord, type CardStatus, type IdConflict, type RecraftSettings, type ReschedulePlan,
@@ -79,6 +80,7 @@ export default class RecraftPlugin extends Plugin {
     navigate('open-workspace', 'Open review workspace');
     navigate('smooth-reschedule', 'Preview smooth rescheduling', 'hub', 'reschedule');
     navigate('create-saved-scope', 'Create saved review scope', 'hub', 'scope');
+    navigate('learning-insights', 'Open learning insights', 'insights');
     navigate('browse-cards', 'Browse cards without scheduling', 'browse');
     navigate('start-review', 'Start global review', 'review');
     navigate('review-drafts', 'Review draft cards', 'drafts');
@@ -129,6 +131,12 @@ export default class RecraftPlugin extends Plugin {
 
   private createHost(leaf: WorkspaceLeaf): RecraftViewHost {
     return {
+      readHistory: async () => {
+        const report = await this.logStore.readHistory();
+        report.entries = report.entries.filter(entry => !isExcludedVaultPath(entry.cardPath, this.settings.excludedFolders));
+        return report;
+      },
+      train: Platform.isMobile ? undefined : runOptimizer,
       getSettings: () => this.settings,
       updateSettings: patch => this.updateSettings(patch),
       getCards: () => [...this.cardMap.values()],
@@ -239,10 +247,12 @@ export default class RecraftPlugin extends Plugin {
     }
     const now = new Date();
     try {
-      const { outcome, current } = await commitCardReview(this.app, file, previous, disk =>
-        applyReview(disk.fsrs, card.id, grade, now, {
+      const { outcome, current } = await commitCardReview(this.app, file, previous, disk => {
+        if (disk.id !== card.id) throw new CardConflictError();
+        return applyReview(disk.fsrs, card.id, grade, now, {
           ...this.settings, desiredRetention: disk.retentionOverride ?? effectiveRetention,
-        }));
+        });
+      });
       this.cardMap.set(cardPath, { ...card, ...current, fsrs: outcome.nextState });
       this.refreshOpenViews();
       const logged = await this.logStore.append({

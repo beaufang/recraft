@@ -88,6 +88,7 @@ describe('device-local review logs', () => {
     files.set(logs + '/other.jsonl', [JSON.stringify(entry), 'broken', JSON.stringify(earlier)].join('\n'));
     files.set(logs + '/data.json', JSON.stringify({ ...entry, cardPath: 'Other.md' }));
     expect(await store.readAllMerged()).toEqual([earlier, entry]);
+    expect(await store.readHistory()).toMatchObject({ files: 2, duplicates: 1, invalid: 1, legacy: 0, failed: 0 });
   });
 
   it('serializes overlapping fallback writes when append is unavailable', async () => {

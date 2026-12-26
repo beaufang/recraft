@@ -3,12 +3,12 @@ import type {
   AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicOrigin, TopicSummary,
 } from './types';
 
-function linkTarget(raw: string): string {
+export function linkTarget(raw: string): string {
   return raw.trim().replace(/^!?\[\[|\]\]$/g, '').replace(/[|#].*$/, '')
     .trim().replace(/\\/g, '/').replace(/\.md$/i, '');
 }
 
-function tagName(raw: string): string {
+export function tagName(raw: string): string {
   return raw.trim().replace(/^#/, '').replace(/\/+$/, '');
 }
 
@@ -130,7 +130,7 @@ function tally(): Tally {
 }
 
 /** A saved scope built on exactly one tag or note stands in for that topic instead of duplicating it. */
-function mirroredTopic(rule: ScopeRule): { origin: TopicOrigin; key: string } | undefined {
+export function mirroredTopic(rule: ScopeRule): { origin: TopicOrigin; key: string } | undefined {
   const present = (['links', 'tags', 'pathPrefixes'] as const).filter(key => rule[key]?.length);
   if (Object.keys(rule.properties ?? {}).length || present.length !== 1) return undefined;
   const key = present[0]!;

@@ -4,13 +4,14 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type IdConflict, type RecraftSettings,
+  applyReview, DEFAULT_SETTINGS, indexHistory, previewReview, type CardRecord, type IdConflict, type RecraftSettings,
   type ReviewOutcome, type SavedScope, type UnregisteredCard,
 } from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
 import { App as RecraftApp } from '../src/ui/App';
 import { orderCards } from '../src/ui/components/useBrowseCards';
 import { BrowseView } from '../src/ui/components/BrowseView';
+import { TrainingPanel } from '../src/ui/components/TrainingPanel';
 import { IdentityPanel } from '../src/ui/components/IdentityPanel';
 import { ReviewSessionView } from '../src/ui/components/ReviewSessionView';
 import { SavedScopeEditor } from '../src/ui/components/SavedScopeEditor';
@@ -88,6 +89,9 @@ for (const name of ['document', 'Element', 'Node', 'HTMLElement', 'KeyboardEvent
 }
 Object.assign(Node.prototype, { instanceOf(this: Node, type: typeof Element) { return this instanceof type; } });
 Object.assign(HTMLElement.prototype, {
+  setCssProps(this: HTMLElement, values: Record<string, string>) {
+    for (const [key, value] of Object.entries(values)) this.style.setProperty(key, value);
+  },
   createDiv(this: HTMLElement) { return this.appendChild(document.createElement('div')); },
 });
 
@@ -906,5 +910,137 @@ describe('card gallery and list', () => {
     expect(orderCards([a, b], 'modified', true)).toEqual([a, b]);
     expect(orderCards([c, a, b], 'due', false)).toEqual([b, a, c]);
     expect(orderCards([c, b, a], 'due', true)).toEqual([a, b, c]);
+  });
+});
+describe('insights and touch workflows', () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  function swipe(el: Element, dx: number, dy = 0) {
+    const point = { clientX: 130, clientY: 90 };
+    el.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [point] }));
+    const end = { clientX: 130 + dx, clientY: 90 + dy };
+    el.dispatchEvent(Object.assign(new Event('touchmove', { bubbles: true }), { touches: [end] }));
+    el.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true }), { touches: [], changedTouches: [end] }));
+  }
+
+  it('never grades by gesture and ignores vertical scroll and interactive controls', async () => {
+    const { session, submitReview } = fixture();
+    await session();
+    await flush();
+    const area = root.querySelector('.recraft-reading')!;
+    await act(() => swipe(area, -95, 120));
+    expect(root.textContent).not.toContain('secret');
+    await act(() => swipe(area, 80));
+    expect(root.querySelector('.recraft-hint')).not.toBeNull();
+    await act(() => swipe(area, -90));
+    expect(root.textContent).toContain('secret');
+    await act(() => swipe(area.querySelector('button')!, 100));
+    expect(root.textContent).toContain('secret');
+    await act(() => swipe(area, 100));
+    expect(root.textContent).not.toContain('secret');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
+  it('reverses or disables touch navigation without affecting normal browsing', async () => {
+    const { props } = fixture();
+    const cards = [card('A'), card('B')];
+    const mount = (mode: 'reverse' | 'off') => act(() => {
+      render(<BrowseView {...props} settings={{ ...props.settings, browseSwipe: mode }} cards={cards} home={vi.fn()} />, root);
+    });
+    await mount('reverse');
+    await act(() => button('单卡').click());
+    await act(() => swipe(root.querySelector('.recraft-canvas')!, 120));
+    expect(root.textContent).toContain('2 / 2');
+    await mount('off');
+    await act(() => swipe(root.querySelector('.recraft-canvas')!, 120));
+    expect(root.textContent).toContain('2 / 2');
+    await act(() => button('上一张').click());
+    expect(root.textContent).toContain('1 / 2');
+  });
+
+  it('reads history on demand, drills into a calendar day and opens the current path without writes', async () => {
+    const { props, submitReview, updateSettings, host } = fixture();
+    const openOriginal = vi.fn();
+    const readHistory = vi.fn(async () => ({
+      entries: Array.from({ length: 24 }, (_, i) => ({
+        cardId: 'card-1', cardPath: 'old.md', rating: 3 as const, state: 'review' as const,
+        elapsedDays: 1, scheduledDays: 2, durationMs: 2000, ts: new Date(Date.now() - i * 86400000).toISOString(),
+      })), files: 1, failed: 0, conflicts: 0, duplicates: 0, invalid: 0, legacy: 0,
+    }));
+    await act(() => {
+      render(<RecraftApp {...props} host={{ ...host, readHistory, openOriginal }} />, root);
+    });
+    expect(readHistory).not.toHaveBeenCalled();
+    await act(() => button('洞察').click());
+    await flush();
+    expect(root.querySelector('.rc-metrics')?.textContent).toContain('100.0%');
+    expect(root.querySelectorAll('.rc-point')).toHaveLength(10);
+    await act(() => button('7 天').click());
+    expect(root.textContent).toContain('满 20 次');
+    await act(() => button('日历').click());
+    await act(() => root.querySelector<HTMLButtonElement>('.rc-calendar button:last-child')!.click());
+    expect(root.querySelectorAll('.rc-record')).toHaveLength(1);
+    await act(() => root.querySelector<HTMLButtonElement>('.rc-record')!.click());
+    expect(openOriginal).toHaveBeenCalledWith(props.cards[0]!.path);
+    expect(readHistory).toHaveBeenCalledTimes(1);
+    expect(submitReview).not.toHaveBeenCalled();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('personalization controls', () => {
+  const now = new Date(2026, 3, 10, 12);
+  const cards = Array.from({ length: 100 }, (_, i) => card('train' + i, {
+    fsrs: review({ lastReview: now.toISOString(), reps: 7 }),
+  }));
+  const series = Array.from({ length: 7 }, (_, i) => cards.map(c => ({
+    cardId: c.id, cardPath: c.path, ts: new Date(now.getTime() - (6 - i) * 86400000).toISOString(),
+    state: i === 0 ? 'new' as const : 'review' as const, elapsedDays: i ? 1 : 0, scheduledDays: 1, rating: 3 as const,
+  }))).flat();
+  const index = indexHistory(cards, series, DEFAULT_SETTINGS, now);
+  async function open() {
+    await act(() => {
+      const el = root.querySelector('details')!;
+      el.open = true;
+      el.dispatchEvent(new Event('toggle'));
+    });
+  }
+  it('keeps training local until an improved candidate is explicitly accepted and offers rollback', async () => {
+    const { props, host, updateSettings } = fixture();
+    const weights = Array.from({ length: 21 }, () => .5);
+    const train = vi.fn(async () => ({ baseline: .51, candidate: .52, weights }));
+    const mount = (customWeights: number[] | null) => act(() => {
+      render(<TrainingPanel {...props} settings={{ ...props.settings, customWeights }} index={index}
+        host={{ ...host, train }} incomplete={false} />, root);
+    });
+    await mount(null);
+    await open();
+    await act(async () => { button('在本机训练').click(); });
+    expect(root.textContent).toContain('保留当前参数');
+    expect(button('确认应用')).toBeUndefined();
+    train.mockResolvedValueOnce({ baseline: .51, candidate: .43, weights });
+    await act(async () => { button('在本机训练').click(); });
+    expect(updateSettings).not.toHaveBeenCalled();
+    await act(async () => { button('确认应用').click(); });
+    expect(updateSettings).toHaveBeenCalledWith({ customWeights: weights, previousWeights: null });
+    await mount(weights);
+    await act(async () => { button('恢复默认参数').click(); });
+    expect(updateSettings).toHaveBeenLastCalledWith({ customWeights: null, previousWeights: weights });
+  });
+
+  it('does not train against unread shards and aborts a running worker on navigation', async () => {
+    const { props, host } = fixture();
+    const train = vi.fn((_request: unknown, _signal: AbortSignal) => new Promise<never>(() => {}));
+    const mount = (incomplete: boolean) => act(() => {
+      render(<TrainingPanel {...props} host={{ ...host, train }} index={index} incomplete={incomplete} />, root);
+    });
+    await mount(true);
+    await open();
+    expect(button('在本机训练').disabled).toBe(true);
+    await mount(false);
+    await act(() => button('在本机训练').click());
+    expect(train).toHaveBeenCalledOnce();
+    const signal = train.mock.calls[0]![1];
+    await act(() => render(null, root));
+    expect(signal.aborted).toBe(true);
   });
 });

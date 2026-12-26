@@ -1,6 +1,6 @@
 import { Notice, PluginSettingTab, Setting, type App, type Plugin } from 'obsidian';
 import { checkFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
-import { DEFAULT_SETTINGS, type HeadingAliases, type RecraftSettings, type SavedScope, type ScopeRule } from './core';
+import { DEFAULT_SETTINGS, SWIPE_ACTIONS, type SwipeAction, type HeadingAliases, type RecraftSettings, type SavedScope, type ScopeRule } from './core';
 import { copyAiCardSpecToClipboard } from './obsidian/ai-spec';
 
 export interface RecraftSettingsHost extends Plugin {
@@ -142,6 +142,10 @@ export function mergeSettings(raw: unknown): RecraftSettings {
     vacationStartedAt: vacationMode && Number.isFinite(Date.parse(started)) ? started : null,
     dailyRescheduleCap: numeric('dailyRescheduleCap'),
     newCardInterleaveRatio: numeric('newCardInterleaveRatio'),
+    swipeLeft: SWIPE_ACTIONS.find(a => a === source.swipeLeft) ?? defaults.swipeLeft,
+    swipeRight: SWIPE_ACTIONS.find(a => a === source.swipeRight) ?? defaults.swipeRight,
+    browseSwipe: source.browseSwipe === 'off' || source.browseSwipe === 'reverse' ? source.browseSwipe : 'normal',
+    previousWeights: weights(source.previousWeights, relearningSteps.length, enableShortTerm),
     customWeights: weights(source.customWeights, relearningSteps.length, enableShortTerm),
     headingAliases: {
       question: aliasList('question'), hint: aliasList('hint'),
@@ -224,6 +228,16 @@ export class RecraftSettingTab extends PluginSettingTab {
           else control.setValue(shown());
         }));
       });
+    const actions: Record<SwipeAction, string> = {
+      off: '关闭', reveal: '逐层揭晓', expand: '全部展开', hint: '提示或收起答案', skip: '跳过本轮', rewrite: '打开修订批注',
+    };
+    const gesture = (key: 'swipeLeft' | 'swipeRight', name: string) =>
+      row(name, '在复习题面横滑，不会自动评分。', setting => {
+        setting.addDropdown(control => control.addOptions(actions).setValue(plugin.settings[key]).onChange(async input => {
+          const value = SWIPE_ACTIONS.find(a => a === input);
+          if (value && !await plugin.updateSettings({ [key]: value })) control.setValue(plugin.settings[key]);
+        }));
+      });
     const stepField = (key: 'learningSteps' | 'relearningSteps', name: string) =>
       field(name, '用逗号分隔的间隔，可用分钟（m）、小时（h）或天（d），如 1m, 10m, 1h。',
         () => plugin.settings[key].join(', '), input => {
@@ -281,6 +295,16 @@ export class RecraftSettingTab extends PluginSettingTab {
         numberField('newCardInterleaveRatio', '新卡穿插比例', '每复习几张旧卡插入一张新卡；填 0 则新卡排在最后。'),
         numberField('leechThreshold', '水蛭阈值', '遗忘多少次后第一次提醒换问法。'),
         numberField('leechStep', '水蛭提醒间隔', '之后每再遗忘多少次提醒一次。'),
+      ),
+      group('触屏手势',
+        gesture('swipeLeft', '复习时左滑'), gesture('swipeRight', '复习时右滑'),
+        row('单卡浏览', '可反转切卡方向。关闭后仍可使用底部按钮。', setting => {
+          setting.addDropdown(control => control.addOptions({ normal: '左滑下一张', reverse: '右滑下一张', off: '关闭' })
+            .setValue(plugin.settings.browseSwipe).onChange(async input => {
+              const browseSwipe = input === 'off' || input === 'reverse' ? input : 'normal';
+              if (!await plugin.updateSettings({ browseSwipe })) control.setValue(plugin.settings.browseSwipe);
+            }));
+        }),
       ),
       group('Markdown 标题',
         aliasField('question', '问题的标题别名'),

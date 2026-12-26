@@ -174,7 +174,14 @@ export interface ReviewLogEntry {
   readonly durationMs?: number;
 }
 
+export const SWIPE_ACTIONS = ['off', 'reveal', 'expand', 'hint', 'skip', 'rewrite'] as const;
+export type SwipeAction = typeof SWIPE_ACTIONS[number];
+
 export interface RecraftSettings {
+  readonly swipeLeft: SwipeAction;
+  readonly swipeRight: SwipeAction;
+  readonly browseSwipe: 'normal' | 'reverse' | 'off';
+  readonly previousWeights: readonly number[] | null;
   readonly excludedFolders: readonly string[];
   readonly defaultCardFolder: string;
   readonly cardTemplate: 'simple' | 'layered';
@@ -227,6 +234,10 @@ export const DEFAULT_SETTINGS: RecraftSettings = {
   dailyRescheduleCap: 15,
   newCardInterleaveRatio: 4,
   customWeights: null,
+  previousWeights: null,
+  swipeLeft: 'reveal',
+  swipeRight: 'hint',
+  browseSwipe: 'normal',
   headingAliases: DEFAULT_HEADING_ALIASES,
   savedScopes: [],
 };

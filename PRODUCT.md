@@ -20,7 +20,7 @@
 
 ## AI Interoperability (Zero Built-in AI)
 
-插件不内置模型调用或 API Key，而是提供极简宽容的 Markdown 契约（见 [docs/ai-card-spec.md](docs/ai-card-spec.md)）：外部 AI / Agent 只需写入 1 行 `sr_status: draft`（或 `active`）与自然 Markdown 问答即可直接生效，无需伪造 FSRS 数值。
+插件不内置模型调用或 API Key，而是提供极简宽容的 Markdown 契约（见 [docs/ai-card-spec.md](docs/ai-card-spec.md)）：外部 AI / Agent 为每张卡写入唯一的 `sr_id`、`sr_status: draft`（或 `active`）与自然 Markdown 问答即可直接生效，无需伪造 FSRS 数值。
 
 ## Release Roadmap
 

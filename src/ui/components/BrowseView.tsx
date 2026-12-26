@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useSwipe } from '../useSwipe';
+import { useMemo, useState } from 'preact/hooks';
 import type { AdHocScope, CardRecord } from '../../core';
 import type { BrowseFilter, WorkspaceProps } from '../host';
 import { useShortcuts } from '../useShortcuts';
@@ -151,7 +152,10 @@ function BrowseCard(props: WorkspaceProps & {
   const { card, index, count, move } = props;
   const parsed = useCardContent(props, card);
   const [revealed, setRevealed] = useState(false);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useSwipe(left => {
+    const direction = props.settings.browseSwipe;
+    if (direction !== 'off') move(left === (direction === 'normal') ? 1 : -1);
+  });
   const block = markdownProps(props, card.path);
   const created = formatCreated(card.createdAt, new Date());
   const flip = () => setRevealed(value => !value);
@@ -167,21 +171,7 @@ function BrowseCard(props: WorkspaceProps & {
   });
 
   return <div class={'recraft-review is-browsing ' + (revealed ? 'is-revealed' : 'is-recalling')}>
-    <div class="recraft-canvas" onTouchStart={event => {
-      const start = event.touches[0];
-      const target = event.target as Node;
-      touch.current = start && event.touches.length === 1 && !(target.instanceOf(Element)
-        && target.closest('a, button, input, pre, table, video, audio'))
-        ? { x: start.clientX, y: start.clientY } : null;
-    }} onTouchCancel={() => { touch.current = null; }} onTouchEnd={event => {
-      const start = touch.current;
-      touch.current = null;
-      const end = event.changedTouches[0];
-      if (!start || !end || event.touches.length) return;
-      const dx = end.clientX - start.x;
-      const dy = end.clientY - start.y;
-      if (Math.abs(dx) >= 60 && Math.abs(dx) > 1.6 * Math.abs(dy)) move(dx < 0 ? 1 : -1);
-    }}>
+    <div class="recraft-canvas" {...swipe}>
       <article class="recraft-reading">
         <div class="recraft-meta-row">
           <div class="recraft-caption recraft-meta" aria-live="polite">

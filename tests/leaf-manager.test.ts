@@ -12,24 +12,58 @@ const source = { parent: {} } as WorkspaceLeaf;
 const card = { path: 'Q.md' } as TFile;
 const linked = { path: 'Source.md' } as TFile;
 
-function host() {
+function host(width = 960) {
+  const browser = { parent: {}, view: { containerEl: { clientWidth: width } } };
   const attached = new Set<WorkspaceLeaf>([source]);
   function newLeaf() {
-    const leaf = { parent: {}, openFile: vi.fn(), view: new MarkdownView(source) } as unknown as WorkspaceLeaf;
+    const view = Object.assign(new MarkdownView(source), { containerEl: { clientWidth: 480 } });
+    const leaf = {
+      parent: {}, getViewState: () => ({}), view,
+      openFile: vi.fn((file: TFile) => { Object.assign(view, { file }); }),
+    } as unknown as WorkspaceLeaf;
     attached.add(leaf);
     return leaf;
   }
   const workspace = {
-    getLeaf: vi.fn(newLeaf), createLeafBySplit: vi.fn(newLeaf), setActiveLeaf: vi.fn(),
+    getLeaf: vi.fn(() => Object.assign(newLeaf(), { parent: browser.parent })), revealLeaf: vi.fn(),
+    createLeafBySplit: vi.fn(newLeaf), setActiveLeaf: vi.fn(),
     iterateAllLeaves: (fn: (leaf: WorkspaceLeaf) => void) => attached.forEach(fn),
   };
   const manager = new RecraftLeafManager({ workspace } as unknown as App);
-  return { workspace, manager, attached };
+  return { workspace, manager, attached, browser, origin: browser as unknown as WorkspaceLeaf };
 }
 
 afterEach(() => { platform.isMobile = false; });
 
 describe('RecraftLeafManager', () => {
+  it('reuses a split at 960px, then uses a tab after narrowing without replacing the browser', async () => {
+    const { manager, workspace, browser, origin } = host();
+    await manager.openOriginal(card, origin);
+    const split = workspace.createLeafBySplit.mock.results[0]!.value as WorkspaceLeaf;
+    expect(split.openFile).toHaveBeenCalledWith(card, { active: false });
+    browser.view.containerEl.clientWidth = 480;
+    await manager.openOriginal(linked, origin);
+    expect(workspace.createLeafBySplit).toHaveBeenCalledOnce();
+    expect(split.openFile).toHaveBeenLastCalledWith(linked, { active: false });
+    expect(workspace.setActiveLeaf).toHaveBeenLastCalledWith(origin, { focus: true });
+    browser.view.containerEl.clientWidth = 360;
+    await manager.openOriginal(card, origin);
+    await manager.openOriginal(linked, origin);
+    expect(workspace.getLeaf).toHaveBeenCalledExactlyOnceWith('tab');
+    expect(workspace.revealLeaf).toHaveBeenCalledTimes(2);
+    expect(split.openFile).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[959, false], [1250, true]] as const)('opens a separate tab at %i px, mobile=%s', async (width, mobile) => {
+    platform.isMobile = mobile;
+    const { manager, workspace, origin } = host(width);
+    await manager.openOriginal(card, origin);
+    expect(workspace.getLeaf).toHaveBeenCalledWith('tab');
+    expect(workspace.createLeafBySplit).not.toHaveBeenCalled();
+    expect(workspace.revealLeaf).toHaveBeenCalledOnce();
+    expect(workspace.setActiveLeaf).not.toHaveBeenCalled();
+  });
+
   it('keeps review active while browsing and focuses the source editor on edit', async () => {
     const { manager, workspace } = host();
     const pane = await manager.openContextNote(linked, source);

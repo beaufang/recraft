@@ -147,14 +147,15 @@ export default class RecraftPlugin extends Plugin {
       submitReview: input => this.submitReview(input),
       updateCardStatus: (path, status, note, expected) => this.updateCardStatus(path, status, note, expected),
       applySmoothReschedule: plan => this.applySmoothReschedule(plan),
-      openCardForEdit: path => this.openNote(path, leaf, true),
+      openCardForEdit: path => this.openNote(path, leaf, 'edit'),
       openInternalLink: async (href, sourcePath) => {
         const dest = resolveInternalLink(this.app, href, sourcePath, this.settings.excludedFolders);
         if (dest === undefined) new Notice('目标笔记位于排除目录，已阻止打开。');
         else if (!dest) new Notice('未找到目标笔记。');
-        else await this.openNote(dest, leaf, false, extractLinkSubpath(href));
+        else await this.openNote(dest, leaf, 'context', extractLinkSubpath(href));
       },
-      openContextNote: path => this.openNote(path, leaf, false),
+      openContextNote: path => this.openNote(path, leaf, 'context'),
+      openOriginal: path => this.openNote(path, leaf, 'original'),
       createCard: () => this.createCard(),
       copyAiSpec: () => this.copyAiSpec(),
     };
@@ -166,7 +167,7 @@ export default class RecraftPlugin extends Plugin {
   }
 
   private async openNote(
-    target: string | TFile, leaf: WorkspaceLeaf, edit: boolean, subpath?: string,
+    target: string | TFile, leaf: WorkspaceLeaf, action: 'edit' | 'context' | 'original', subpath?: string,
   ): Promise<void> {
     const file = typeof target === 'string' ? this.fileFor(target) : target;
     if (!file) {
@@ -174,7 +175,8 @@ export default class RecraftPlugin extends Plugin {
       return;
     }
     try {
-      if (edit) await this.leafManager.openCardForEdit(file, leaf);
+      if (action === 'edit') await this.leafManager.openCardForEdit(file, leaf);
+      else if (action === 'original') await this.leafManager.openOriginal(file, leaf);
       else await this.leafManager.openContextNote(file, leaf, subpath);
     } catch {
       new Notice('暂时无法打开笔记。');

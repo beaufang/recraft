@@ -369,6 +369,27 @@ describe('quick browsing', () => {
     expect(submitReview).not.toHaveBeenCalled();
   });
 
+  it('opens the current original before and after reveal without changing the card or grading', async () => {
+    const { props, submitReview } = fixture();
+    const openOriginal = vi.fn();
+    const cards = [card('First'), card('Second', { path: 'Notes/Second.md' })];
+    await act(async () => {
+      render(<BrowseView {...props} cards={cards} host={{ ...props.host, openOriginal }} home={vi.fn()} />, root);
+    });
+    await act(async () => { await Promise.resolve(); });
+    await act(() => button('查看原文').click());
+    expect(openOriginal).toHaveBeenCalledWith('First.md');
+    expect(root.textContent).not.toContain('secret');
+    await act(() => { key('ArrowRight'); });
+    await act(async () => { await Promise.resolve(); });
+    await act(() => { key(' '); });
+    await act(() => { key('O'); });
+    expect(openOriginal).toHaveBeenLastCalledWith('Notes/Second.md');
+    expect(root.textContent).toContain('2 / 2');
+    expect(root.textContent).toContain('secret');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
   it('browses future, paused and draft cards under vacation without scheduling or writing', async () => {
     const { props, submitReview, readCardMarkdown } = fixture();
     const updateCardStatus = vi.fn();

@@ -1,6 +1,14 @@
 import { MarkdownView, Platform, type App, type TFile, type WorkspaceLeaf } from 'obsidian';
 
+const MIN_SPLIT_WIDTH = 960;
+
+interface OriginalPane {
+  leaf: WorkspaceLeaf;
+  file: TFile;
+}
+
 export class RecraftLeafManager {
+  private originals = new WeakMap<WorkspaceLeaf, { split?: OriginalPane; tab?: OriginalPane }>();
   private companion: WorkspaceLeaf | null = null;
 
   constructor(private readonly app: App) {}
@@ -19,6 +27,35 @@ export class RecraftLeafManager {
       ? workspace.getLeaf('tab')
       : source ? workspace.createLeafBySplit(source, 'vertical') : workspace.getLeaf('split', 'vertical');
     return this.companion;
+  }
+
+  async openOriginal(file: TFile, source: WorkspaceLeaf): Promise<void> {
+    const { workspace } = this.app;
+    const panes = this.originals.get(source) ?? {};
+    const reusable = (pane?: OriginalPane) => {
+      if (!pane) return;
+      const { leaf } = pane;
+      if (leaf === source || !leaf.parent || leaf.getViewState().pinned
+        || !(leaf.view instanceof MarkdownView) || leaf.view.file !== pane.file) return;
+      let attached = false;
+      workspace.iterateAllLeaves(candidate => { if (candidate === leaf) attached = true; });
+      return attached ? leaf : undefined;
+    };
+    const split = reusable(panes.split);
+    const tab = reusable(panes.tab);
+    // After splitting, the browser alone may be narrower than the initial threshold.
+    const width = source.view.containerEl.clientWidth;
+    const alongside = split && split.parent !== source.parent
+      && split.view.containerEl.ownerDocument === source.view.containerEl.ownerDocument ? split : undefined;
+    const useSplit = !Platform.isMobile && width + (alongside?.view.containerEl.clientWidth ?? 0) >= MIN_SPLIT_WIDTH;
+    const target = useSplit
+      ? alongside ?? workspace.createLeafBySplit(source, 'vertical')
+      : tab?.parent === source.parent ? tab : workspace.getLeaf('tab');
+    await target.openFile(file, { active: !useSplit });
+    panes[useSplit ? 'split' : 'tab'] = { leaf: target, file };
+    this.originals.set(source, panes);
+    if (useSplit && source.parent) workspace.setActiveLeaf(source, { focus: true });
+    else if (!useSplit) await workspace.revealLeaf(target);
   }
 
   async openCardForEdit(file: TFile, sourceLeaf?: WorkspaceLeaf | null): Promise<WorkspaceLeaf | null> {
@@ -45,5 +82,6 @@ export class RecraftLeafManager {
 
   reset(): void {
     this.companion = null;
+    this.originals = new WeakMap();
   }
 }

@@ -35,6 +35,7 @@ export interface RecraftViewHost {
   applySmoothReschedule(plan: ReschedulePlan): Promise<number>;
   openCardForEdit(cardPath: string): Promise<void>;
   openInternalLink(href: string, sourcePath: string): Promise<void>;
+  openOriginal(cardPath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
   createCard(): void;
   copyAiSpec(): Promise<void>;

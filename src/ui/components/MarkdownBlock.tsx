@@ -17,7 +17,7 @@ export function MarkdownBlock({ app, markdown, sourcePath, className, onOpenInte
     const container = containerRef.current;
     if (!container) return;
     // Isolate asynchronous renders so a late completion cannot clear the next card.
-    const target = container.createDiv();
+    const target = container.createDiv({ cls: 'markdown-rendered' });
     const host = new MarkdownHost(app);
     void host.render(markdown, target, sourcePath).catch(() => {
       target.setText('暂时无法渲染此段内容。');
@@ -31,7 +31,7 @@ export function MarkdownBlock({ app, markdown, sourcePath, className, onOpenInte
   return (
     <div
       ref={containerRef}
-      class={'recraft-markdown-block ' + (className ?? '')}
+      class={'recraft-markdown-block markdown-rendered ' + (className ?? '')}
       onClickCapture={event => {
         const target = event.target as Node | null;
         if (!target?.instanceOf(Element)) return;

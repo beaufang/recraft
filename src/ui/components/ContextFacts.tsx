@@ -53,12 +53,12 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
       <div class="recraft-caption"><Icon name="activity" />记忆状态</div>
       <dl>
         {fsrs && <>
-          <div><dt>稳定度</dt><dd>{Number(fsrs.stability.toPrecision(3))} 天</dd></div>
-          <div><dt>难度</dt><dd>{formatDifficulty(difficultyBand(fsrs.difficulty))}</dd></div>
-          <div><dt>可提取率</dt><dd>{recall}</dd></div>
+          <div title="预计记忆保持率从 100% 降至 90% 所需的天数"><dt>稳定度</dt><dd>{Number(fsrs.stability.toPrecision(3))} 天</dd></div>
+          <div title="FSRS 评估的卡片固有回忆难度"><dt>难度</dt><dd>{formatDifficulty(difficultyBand(fsrs.difficulty))}</dd></div>
+          <div title="算法推算此刻能成功回忆的概率"><dt>可提取率</dt><dd>{recall}</dd></div>
           <div><dt>复习 / 遗忘</dt><dd>{fsrs.reps} / {fsrs.lapses}</dd></div>
         </>}
-        <div><dt>目标保持率</dt><dd>{percent(retention)}</dd></div>
+        <div title="期望到达下次复习日时的记忆保持率"><dt>目标保持率</dt><dd>{percent(retention)}</dd></div>
       </dl>
       {!fsrs && <p class="recraft-muted">首次评分后显示稳定度和难度。</p>}
     </section>

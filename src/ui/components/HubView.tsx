@@ -26,8 +26,11 @@ interface Props extends WorkspaceProps {
   children?: ComponentChildren;
 }
 
-export function HubView(props: Props) {
-  const { cards, tab, navigate, host, children } = props;
+export function WorkspaceHeader({ cards, tab, navigate, host, className }: Pick<WorkspaceProps, 'cards' | 'host'> & {
+  tab: WorkspaceTab;
+  navigate: (tab: WorkspaceTab, filter?: BrowseFilter) => void;
+  className?: string;
+}) {
   const tabs = [
     ['hub', '复习', 'layers', 0],
     ['browse', '浏览', 'book-open', 0],
@@ -35,19 +38,24 @@ export function HubView(props: Props) {
     ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length],
     ['rewrite', '待修订', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
   ] as const;
+  return <header class={'recraft-head recraft-row recraft-between' + (className ? ' ' + className : '')}>
+    <nav class="recraft-row" aria-label="工作台">
+      {tabs.map(([id, label, icon, count]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
+        onClick={() => navigate(id)}><Icon name={icon} />{label}{count > 0 && <small>{count}</small>}</button>)}
+    </nav>
+    <div class="recraft-row">
+      <button class="recraft-tool" aria-label="复制 AI 制卡规范" title="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
+        <Icon name="clipboard-copy" /><span>复制制卡规范</span>
+      </button>
+      <button class="recraft-outline" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>
+    </div>
+  </header>;
+}
+
+export function HubView(props: Props) {
+  const { cards, tab, navigate, host, children } = props;
   return <main class="recraft-stage recraft-column" key={tab}>
-    <header class="recraft-head recraft-row recraft-between">
-      <nav class="recraft-row" aria-label="工作台">
-        {tabs.map(([id, label, icon, count]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
-          onClick={() => navigate(id)}><Icon name={icon} />{label}{count > 0 && <small>{count}</small>}</button>)}
-      </nav>
-      <div class="recraft-row">
-        <button class="recraft-tool" aria-label="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
-          <Icon name="clipboard-copy" /><span>复制制卡规范</span>
-        </button>
-        <button class="recraft-outline" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>
-      </div>
-    </header>
+    <WorkspaceHeader cards={cards} tab={tab} navigate={navigate} host={host} />
     {children ?? <Dashboard {...props} />}
   </main>;
 }
@@ -125,26 +133,27 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
   function replace(scopes: readonly SavedScope[]) {
     void host.updateSettings({ savedScopes: scopes });
   }
+  const hasHealth = unregistered.length > 0 || conflicts.length > 0 || damaged.length > 0;
   return <>
     <section class="recraft-launch">
-      <div class="recraft-row recraft-between">
+      <div class="recraft-row recraft-between recraft-launch-head">
         <span class="recraft-caption"><Icon name="sun" />
           {now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'long' })}
         </span>
-        <button class="recraft-quiet" aria-pressed={vacation} onClick={toggleVacation}>
-          <Icon name="pause-circle" />{vacation ? '退出假期' : '假期模式'}
-        </button>
+        {!vacation && <button class="recraft-quiet" aria-pressed={false} onClick={toggleVacation}>
+          <Icon name="pause-circle" />假期模式
+        </button>}
       </div>
       <h1>{vacation ? '复习已暂停' : ready ? '今日聚焦' : !cards.length ? '从第一张卡片开始' :
         waiting ? '稍后再巩固' : '今天的复习已完成'}</h1>
-      {vacation ? <p>假期中，复习记录会为你保留。</p> : ready ? <div class="recraft-counts">
+      {vacation ? <p>假期中，所有到期排期与记忆记录都会安全保留，随时可恢复。</p> : ready ? <div class="recraft-counts">
         {([['due', '到期', queue.dueReviewCount], ['short', '短期巩固', queue.shortTermCount],
           ['new', '新卡', queue.newCardCount]] as const).map(([status, label, count]) =>
           <button key={status} onClick={() => navigate('browse', { status })}>{label}<b>{count}</b></button>)}
       </div> : <p>{!cards.length ? '新建一张问答卡，或在笔记里选中文字创建卡片。' :
         waiting ? '短期复习还未到时间，也可以提前巩固。' : '没有到期的卡片，可以整理草稿或添加新卡。'}</p>}
       <div class="recraft-row recraft-between recraft-start">
-        {vacation ? <button class="mod-cta" onClick={toggleVacation}>恢复复习</button>
+        {vacation ? <button class="mod-cta" onClick={toggleVacation}><Icon name="play" />恢复复习</button>
           : ready || waiting ? <>
             <div class="recraft-switch" role="group" aria-label="本轮复习上限">{budgets.map(([label, option]) =>
               <button key={label} aria-pressed={option === budget} onClick={() => setBudget(option)}>{label}</button>)}</div>
@@ -154,24 +163,33 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
           </> : <button class="mod-cta" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>}
       </div>
     </section>
-    {queue.overdueReviewCount > 0 && <div class="recraft-row recraft-between recraft-note">
-      前几天还有 {queue.overdueReviewCount} 张待复习
-      <button disabled={vacation} onClick={reschedule}>分摊到未来几天<Icon name="arrow-right" /></button>
+    {(queue.overdueReviewCount > 0 || hasHealth) && <div class="recraft-notices">
+      {queue.overdueReviewCount > 0 && <div class="recraft-row recraft-between recraft-note">
+        <span>前几天还有 {queue.overdueReviewCount} 张待复习{vacation ? '（退出假期后可分摊）' : ''}</span>
+        <button disabled={vacation} title={vacation ? '退出假期模式后可平滑分摊' : undefined} onClick={reschedule}>
+          分摊到未来几天<Icon name="arrow-right" />
+        </button>
+      </div>}
+      {hasHealth && <section class="recraft-health" aria-label="卡片库检查提醒">
+        {!!unregistered.length && <div class="recraft-health-row">
+          <span>{unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习</span>
+          <button onClick={identity}>处理<Icon name="arrow-right" /></button>
+        </div>}
+        {!!conflicts.length && <div class="recraft-health-row">
+          <span>{conflicted} 张卡片的 ID 与另一张重复</span>
+          <button onClick={identity}>处理<Icon name="arrow-right" /></button>
+        </div>}
+        {!!damaged.length && <div class="recraft-health-row">
+          <div class="recraft-health-damaged">
+            <p>以下卡片的调度信息需要修复，已暂时移出复习队列：</p>
+            {damaged.map(card => <div key={card.path} class="recraft-row recraft-between">
+              <span>{card.path}</span>
+              <button onClick={() => void host.openCardForEdit(card.path)}>打开修复<Icon name="arrow-up-right" /></button>
+            </div>)}
+          </div>
+        </div>}
+      </section>}
     </div>}
-    {!!unregistered.length && <div class="recraft-row recraft-between recraft-note">
-      {unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习
-      <button onClick={identity}>处理<Icon name="arrow-right" /></button>
-    </div>}
-    {!!conflicts.length && <div class="recraft-row recraft-between recraft-note">
-      {conflicted} 张卡片的 ID 与另一张重复
-      <button onClick={identity}>处理<Icon name="arrow-right" /></button>
-    </div>}
-    {!!damaged.length && <section class="recraft-note">
-      以下卡片的调度信息需要修复，已暂时移出复习队列。
-      {damaged.map(card => <div key={card.path} class="recraft-row recraft-between">
-        <span>{card.path}</span><button onClick={() => void host.openCardForEdit(card.path)}>打开修复</button>
-      </div>)}
-    </section>}
     <section>
       <div class="recraft-row recraft-between recraft-section-title">
         <h2>按主题复习</h2>

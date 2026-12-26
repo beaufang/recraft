@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useSwipe } from '../useSwipe';
 import { useShortcuts } from '../useShortcuts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -6,6 +7,7 @@ import {
   type CardStatus, type ReviewGrade, type ReviewOutcome,
 } from '../../core';
 import { formatInterval } from '../format';
+import { showMenu } from '../menu';
 import { makeKeyPointKeys } from '../session';
 import type { WorkspaceProps } from '../host';
 import { ContextFacts } from './ContextFacts';
@@ -17,6 +19,7 @@ interface Props extends WorkspaceProps {
   card: CardRecord;
   counter: string;
   scopeLabel: string;
+  undoBanner?: ComponentChildren;
   skip: () => void;
   /** The card has no question of its own; the session takes it out of the queue. */
   blank: () => void;
@@ -51,6 +54,8 @@ export function ReviewCard(props: Props) {
   useEffect(() => { if (questionFromTitle) blank(); }, [questionFromTitle, blank]);
   const points = parsed?.keyPoints ?? [];
   const pointKeys = makeKeyPointKeys(points);
+  const hitCount = pointKeys.filter(key => hits.has(key)).length;
+  const allPointsHit = points.length > 0 && hitCount === points.length;
   const sections = parsed?.sections ?? [];
   const { effectiveRetention } = resolveCardPolicy(card, settings);
   const preview = useMemo(() => {
@@ -151,31 +156,39 @@ export function ReviewCard(props: Props) {
     </button>}
   </div>;
 
+  const mobileSecondary = <div class="recraft-row recraft-dock-secondary">
+    {!revealed && parsed?.hint && <button class="recraft-outline" aria-pressed={hint} onClick={() => setHint(!hint)}>
+      <Icon name="lightbulb" />{hint ? '收起提示' : '提示'}
+    </button>}
+    {parsed && canExpandAll && (!revealed || sections.length - visible > 1) &&
+      <button onClick={expandAll}><Icon name="chevrons-down" />全部展开</button>}
+    {revealed && <button onClick={collapse}>
+      <Icon name="eye-off" />收起答案
+    </button>}
+    <button class="recraft-mobile" disabled={busy} onClick={() => setWriting(true)}>
+      <Icon name="pencil-line" />标待改
+    </button>
+  </div>;
+  const mobilePrimary = parsed && (!revealed || canExpand) ? <button class="mod-cta recraft-dock-primary" onClick={reveal}>
+    {!revealed ? points.length ? '揭晓要点' : '揭晓答案' : visible ? '展开下一段' : '展开解析'}
+  </button> : null;
+
   return <>
     <header class="recraft-row recraft-topbar">
       <button disabled={busy} onClick={home} aria-label="返回"><Icon name="arrow-left" /><span>返回</span></button>
       <span class="recraft-session-name">{props.scopeLabel}</span>
+      {props.undoBanner}
       <span class="recraft-counter">{counter}</span>
       <div class="recraft-row">
         <button class="recraft-skip" disabled={busy || writing} onClick={props.skip} aria-label="本轮跳过，不评分">
           <Icon name="skip-forward" /><span>跳过</span>
         </button>
         <button disabled={busy} onClick={edit} aria-label="编辑原卡"><Icon name="square-pen" /><span>编辑</span><kbd>E</kbd></button>
-        <details class="recraft-more" onFocusOut={event => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false;
-        }} onKeyDown={event => {
-          if (event.key === 'Escape') {
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector('summary')?.focus();
-          }
-        }}>
-          <summary aria-label="更多操作"><Icon name="ellipsis" /></summary>
-          <div onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-            <button disabled={busy} onClick={() => setWriting(true)}><Icon name="pencil-line" />标待改 <kbd>R</kbd></button>
-            <button disabled={busy} onClick={() => change('paused')}><Icon name="pause" />暂缓</button>
-            <button disabled={busy} onClick={() => change('graduated')}><Icon name="archive" />毕业</button>
-          </div>
-        </details>
+        <button class="recraft-more-btn" disabled={busy} aria-label="更多操作" onClick={event => showMenu(event.currentTarget, event, [
+          { title: '标待改 (R)', icon: 'pencil-line', onClick: () => setWriting(true) },
+          { title: '暂缓', icon: 'pause', onClick: () => change('paused') },
+          { title: '毕业', icon: 'archive', onClick: () => change('graduated') },
+        ])}><Icon name="ellipsis" /></button>
       </div>
     </header>
     <div class={'recraft-review ' + (revealed ? 'is-revealed' : 'is-recalling')}>
@@ -194,13 +207,15 @@ export function ReviewCard(props: Props) {
             {revealed && <>
               {!!points.length && <section class="recraft-points">
                 <div class="recraft-row recraft-between recraft-caption">要点自查
-                  <span class="recraft-pill" aria-live="polite">命中 {pointKeys.filter(key => hits.has(key)).length} / {points.length}</span>
+                  <span class="recraft-pill" aria-live="polite">命中 {hitCount} / {points.length}</span>
                 </div>
                 {pointKeys.map((key, i) => <label key={key} class={'recraft-check' + (hits.has(key) ? ' is-hit' : '')}>
                   <input type="checkbox" checked={hits.has(key)} onChange={() => {
-                    const next = new Set(hits);
-                    if (!next.delete(key)) next.add(key);
-                    setHits(next);
+                    setHits(previous => {
+                      const next = new Set(previous);
+                      if (!next.delete(key)) next.add(key);
+                      return next;
+                    });
                   }} />
                   <MarkdownBlock {...block} markdown={points[i]!} />
                 </label>)}
@@ -229,10 +244,11 @@ export function ReviewCard(props: Props) {
           </div>)}
         {writing ? <RewriteForm save={note => change('rewrite', note)} cancel={() => setWriting(false)} busy={busy} />
           : <>
-            <div class="recraft-dock">{controls}
-              <button class="recraft-mobile" disabled={busy} onClick={() => setWriting(true)}>标待改</button>
+            <div class="recraft-dock">
+              {mobileSecondary}
+              {mobilePrimary}
             </div>
-            {parsed && preview && <div class="recraft-ratings">
+            {parsed && preview && <div class={'recraft-ratings' + (allPointsHit ? ' is-all-hit' : '')}>
               {grades.map(value => <button key={value} disabled={!canRate} onClick={() => grade(value)}>
                 <span><kbd>{value}</kbd>{gradeNames[value]}</span>
                 <small>{formatInterval(preview[value].interval)}</small>

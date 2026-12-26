@@ -64,8 +64,10 @@ export function InsightChart({ report }: { report: InsightReport }) {
             onBlur={() => setCursor(undefined)}>{v !== null && <span />}</button>)}
         </div>
       </div>
-      <div class="rc-dates">{[0, .33, .66, 1].map(p =>
-        <span key={p}>{dateLabel(series[Math.round((series.length - 1) * p)]!.end)}</span>)}</div>
+      <div class="rc-dates">{[0, .33, .66, 1].map(p => {
+        const idx = Math.round((series.length - 1) * p);
+        return <span key={p} ref={el => el?.setCssProps({ '--rc-x': x(idx) + '%' })}>{dateLabel(series[idx]!.end)}</span>;
+      })}</div>
       <div class="recraft-row recraft-between recraft-muted">
         <span aria-live="polite">{sample ? dateLabel(sample.start) + ' – ' + dateLabel(sample.end) + ' · ' +
           (value == null ? '无记录' : format(value)) : metric === 0 ? '长期复习中记起 ' + stats.recalled + ' / ' + stats.reviews + ' 次'

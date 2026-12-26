@@ -106,4 +106,14 @@ describe('device-local review logs', () => {
     expect(await store.append(entry)).toBe(true);
     expect(await store.readAllMerged()).toEqual([entry]);
   });
+
+  it('removes only the matching last entry from the device shard on undo', async () => {
+    const { store } = host();
+    const second = { ...entry, ts: '2026-01-03T12:00:00Z', rating: 1 as const };
+    await store.append(entry);
+    await store.append(second);
+    expect(await store.removeLastMatching(second.ts, second.cardId)).toBe(true);
+    expect(await store.readAllMerged()).toEqual([entry]);
+    expect(await store.removeLastMatching(second.ts, second.cardId)).toBe(false);
+  });
 });

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { WorkspaceProps } from '../host';
 import { statuses } from './CardGallery';
+import { Icon } from './Icon';
 
 /**
  * The page behind the hub's one-line reminders. Notes that lack an identity are chosen here, one or many,
@@ -42,6 +43,11 @@ export function IdentityPanel({ host, close }: WorkspaceProps & { close: () => v
     }
   }
   return <section class="recraft-column recraft-panel">
+    <div class="recraft-subhead">
+      <button type="button" class="recraft-back" disabled={busy} onClick={close}>
+        <Icon name="arrow-left" />返回
+      </button>
+    </div>
     <h2>缺少 ID 的笔记</h2>
     {unregistered.length ? <>
       <p>这些笔记有卡片状态但没有 ID，暂不参与复习。勾选要登记的笔记，或打开原笔记修改、删除。</p>

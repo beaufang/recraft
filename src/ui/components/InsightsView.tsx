@@ -30,7 +30,7 @@ function DifficultCard({ workspace, item }: { workspace: WorkspaceProps; item: I
     {open && <section>
       {parsed ? <CardAnswer parsed={parsed} path={card.path} host={workspace.host} app={workspace.app} />
         : <p>暂时无法读取卡片。</p>}
-      <button class="recraft-outline" onClick={() => void workspace.host.openCardForEdit(card.path)}>
+      <button class="recraft-outline rc-case-edit" onClick={() => void workspace.host.openCardForEdit(card.path)}>
         <Icon name="square-pen" />修改原卡
       </button>
     </section>}
@@ -60,13 +60,22 @@ function Week({ report, day, choose }: { report: InsightReport; day?: number; ch
         {day !== undefined && <small>{dateLabel(report.today + i)}</small>}
         <strong>{n}</strong>
         <svg viewBox="0 0 24 90" preserveAspectRatio="none" aria-hidden="true">
-          <rect x="1" y={90 - 88 * n / (peak || 1)} width="22" height={88 * n / (peak || 1)} rx="3"
+          <rect x="1" y="2" width="22" height="88" rx="4" class="rc-bar-track" />
+          {n > 0 ? <rect x="1" y={90 - Math.max(6, 88 * n / (peak || 1))} width="22"
+            height={Math.max(6, 88 * n / (peak || 1))} rx="4"
             class={day === i || day === undefined && n === peak ? 'rc-high' : ''} />
+            : <rect x="3" y="86" width="18" height="3" rx="1.5" class="rc-bar-zero" />}
         </svg>
         <small>{i === 0 ? '今天' : '周' + '日一二三四五六'[dayDate(report.today + i).getDay()]}</small>
       </button>)}
     </div>
   </>;
+}
+
+function formatTopicLabel(name: string): { icon: string; label: string } {
+  if (name.startsWith('[[') && name.endsWith(']]')) return { icon: 'link-2', label: name.slice(2, -2) };
+  if (name.startsWith('#')) return { icon: 'hash', label: name.slice(1) };
+  return { icon: 'bookmark', label: name };
 }
 
 function Topics({ report, workspace, selected, select, focus }: ReportProps & {
@@ -77,21 +86,29 @@ function Topics({ report, workspace, selected, select, focus }: ReportProps & {
   const filtered = report.comparison.filter(t => t.name.toLowerCase().includes(query.trim().toLowerCase()));
   const active = report.comparison.find(t => t.key === selected);
   if (!active) return <p class="rc-quiet">为卡片添加标签、双链或保存复习范围后，即可按主题比较。</p>;
+  const activeInfo = formatTopicLabel(active.name);
   return <>
-    {report.comparison.length > 8 && <input type="search" placeholder="搜索主题" aria-label="搜索主题"
-      value={query} onInput={e => { setQuery(e.currentTarget.value); setLimit(8); }} />}
+    {report.comparison.length > 8 && <label class="recraft-search">
+      <Icon name="search" />
+      <input type="search" placeholder="搜索主题" aria-label="搜索主题"
+        value={query} onInput={e => { setQuery(e.currentTarget.value); setLimit(8); }} />
+    </label>}
     <div class="rc-matrix">
       <div><span>主题</span><span>记录用时</span><span>实际保持率</span></div>
-      {filtered.slice(0, limit).map(t => <button key={t.key} aria-pressed={selected === t.key} onClick={() => select(t.key)}>
-        <strong>{t.name}</strong><span>{t.timed ? duration(t.duration) : '—'}</span>
-        <span>{t.reviews >= MIN_RECALL_SAMPLE ? <>
-          <progress max="1" value={t.retention!} />{percent(t.retention!)}</> : '样本少'}</span>
-      </button>)}
+      {filtered.slice(0, limit).map(t => {
+        const info = formatTopicLabel(t.name);
+        return <button key={t.key} aria-pressed={selected === t.key} title={t.name} onClick={() => select(t.key)}>
+          <span class="rc-topic-cell"><Icon name={info.icon} /><strong>{info.label}</strong></span>
+          <span>{t.timed ? duration(t.duration) : '—'}</span>
+          <span>{t.reviews >= MIN_RECALL_SAMPLE ? <>
+            <progress max="1" value={t.retention!} />{percent(t.retention!)}</> : '样本少'}</span>
+        </button>;
+      })}
       {!filtered.length && <p>未找到主题。</p>}
     </div>
-    {filtered.length > limit && <button onClick={() => setLimit(limit + 25)}>显示更多主题</button>}
+    {filtered.length > limit && <button class="rc-more-btn" onClick={() => setLimit(limit + 25)}>显示更多主题</button>}
     <section class="rc-panel">
-      <div class="recraft-row recraft-between"><h2>{active.name}</h2><button onClick={focus}>查看趋势<Icon name="arrow-right" /></button></div>
+      <div class="recraft-row recraft-between"><h2>{activeInfo.label}</h2><button onClick={focus}>查看趋势<Icon name="arrow-right" /></button></div>
       <p>长期复习 {active.reviews} 次，成功回忆 {active.recalled} 次。多主题卡片会分别计入。</p>
       <div class="rc-split">
         <section><h2>当前记忆稳定度</h2>
@@ -115,21 +132,28 @@ function History({ rows, workspace }: { rows: readonly HistoryRow[]; workspace: 
     card.path.toLowerCase().includes(query.toLowerCase().trim())).reverse();
   return <section>
     <div class="recraft-row">
-      <input aria-label="按文件名查找记录" type="search" placeholder="搜索文件名" value={query}
-        onInput={e => { setQuery(e.currentTarget.value); setLimit(30); }} />
-      <select aria-label="筛选评分" value={filter} onChange={e => { setFilter(Number(e.currentTarget.value)); setLimit(30); }}>
-        {grades.map((s, i) => <option key={i} value={i}>{s || '全部评分'}</option>)}
-      </select>
+      <label class="recraft-search">
+        <Icon name="search" />
+        <input aria-label="按文件名查找记录" type="search" placeholder="搜索文件名" value={query}
+          onInput={e => { setQuery(e.currentTarget.value); setLimit(30); }} />
+      </label>
+      <div class="recraft-select">
+        <select aria-label="筛选评分" value={filter} onChange={e => { setFilter(Number(e.currentTarget.value)); setLimit(30); }}>
+          {grades.map((s, i) => <option key={i} value={i}>{s || '全部评分'}</option>)}
+        </select>
+        <Icon name="chevron-down" />
+      </div>
       <small>共 {data.length} 条</small>
     </div>
     {!data.length && <p class="rc-quiet">没有符合条件的评分记录。</p>}
     {data.slice(0, limit).map(({ card, entry }) => <button class="rc-record" key={entry.ts + card.id}
       onClick={() => void workspace.host.openOriginal(card.path)}>
       <span>{card.title}<small>{new Date(entry.ts).toLocaleString()} · {stages[entry.state]}</small></span>
-      <span>{grades[entry.rating]}<small>{entry.durationMs === undefined ? '未计时' : duration(entry.durationMs)}</small></span>
+      <span><span class={'rc-grade-tag is-g' + entry.rating}>{grades[entry.rating]}</span>
+        <small>{entry.durationMs === undefined ? '未计时' : duration(entry.durationMs)}</small></span>
       <Icon name="file-text" />
     </button>)}
-    {data.length > limit && <button onClick={() => setLimit(limit + 30)}>加载更多记录</button>}
+    {data.length > limit && <button class="rc-more-btn" onClick={() => setLimit(limit + 30)}>加载更多记录</button>}
   </section>;
 }
 
@@ -160,7 +184,11 @@ function Calendar({ report, workspace, day, choose, view }: ReportProps & {
         <DueList key={day} cards={selected} workspace={workspace} />
       </div>
     </section>
-    <section><h2>复习足迹</h2>
+    <section>
+      <div class="recraft-row recraft-between">
+        <h2>复习足迹</h2>
+        <span class="rc-legend" aria-hidden="true">少 <i /><i class="rc-heat-1" /><i class="rc-heat-2" /><i class="rc-heat-3" /><i class="rc-heat-4" /> 多</span>
+      </div>
       <p>{dateLabel(dates[0]!.day)} – {dateLabel(today)} · 共复习 {stats.days} 天。选择日期查看评分明细。</p>
       <div class="rc-calendar">
         {Array.from('一二三四五六日', d => <span key={d}>周{d}</span>)}
@@ -169,7 +197,7 @@ function Calendar({ report, workspace, day, choose, view }: ReportProps & {
           const date = dayDate(day);
           const label = dateLabel(day) + ' · ' + rows.length + ' 次评分';
           return <button key={day} aria-label={label} title={label} onClick={() => view(day)}
-            class={'rc-heat-' + Math.ceil(4 * rows.length / max)}>{date.getDate() === 1
+            class={'rc-heat-' + Math.ceil(4 * rows.length / max) + (day === today ? ' is-today' : '')}>{date.getDate() === 1
               ? date.getMonth() + 1 + '月' : date.getDate()}</button>;
         })}
       </div>
@@ -221,10 +249,13 @@ export function InsightsView(workspace: WorkspaceProps) {
     <div class="recraft-row recraft-between">
       <h1>学习洞察</h1>
       <div class="recraft-row">
-        {page !== '主题' && <select value={selected} aria-label="洞察主题" onChange={event => setTopic(event.currentTarget.value)}>
-          <option value="">全部主题</option>
-          {report.comparison.map(t => <option key={t.key} value={t.key}>{t.name}</option>)}
-        </select>}
+        {page !== '主题' && <div class="recraft-select">
+          <select value={selected} aria-label="洞察主题" onChange={event => setTopic(event.currentTarget.value)}>
+            <option value="">全部主题</option>
+            {report.comparison.map(t => <option key={t.key} value={t.key}>{formatTopicLabel(t.name).label}</option>)}
+          </select>
+          <Icon name="chevron-down" />
+        </div>}
         <div class="rc-segments">{([7, 30, 90] as const).map(d =>
           <button key={d} aria-pressed={!showAll && period === d} onClick={() => {
             setPeriod(d); setDetail(undefined); setFullHistory(false);

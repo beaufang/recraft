@@ -89,7 +89,7 @@
   grid-template-columns: 1fr 1.6fr 1fr;
   gap: 12px;
   flex-shrink: 0;
-  width: min(540px, 100% - 2 * var(--rc-gutter));
+  width: min(var(--rc-column), 100% - 2 * var(--rc-gutter));
   margin-inline: auto;
   padding-block: 14px calc(32px + env(safe-area-inset-bottom));
 }
@@ -121,9 +121,8 @@
     gap: 2px;
   }
   .recraft-head > nav.recraft-row { width: 100%; justify-content: space-between; }
-  .recraft-head > div.recraft-row { width: 100%; justify-content: flex-end; }
-  .recraft-head .recraft-tool span:not(.recraft-icon) { display: inline; }
-  .recraft-head nav button { min-height: 42px; }
+  .recraft-head > div.recraft-row { width: 100%; justify-content: flex-end; gap: 6px; }
+  .recraft-head nav button { min-height: 44px; }
 }
 
 @container recraft (max-width: 350px) {

@@ -1,7 +1,7 @@
 import type { App, TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CardConflictError, commitCardReview, extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, readLatestCardStatus, readUnregisteredCard, writeCardDueDate, writeCardId, writeCardSchedulingState, writeCardStatus,
+  CardConflictError, commitCardReview, extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, readLatestCardStatus, readUnregisteredCard, restoreCardSchedulingState, writeCardDueDate, writeCardId, writeCardSchedulingState, writeCardStatus,
 } from '../src/obsidian/frontmatter';
 import { readCardRecord, scanCardFile } from '../src/obsidian/indexer';
 import {
@@ -223,5 +223,22 @@ describe('card frontmatter', () => {
     const hidden = { path: 'Private/Q.md', basename: 'Q' } as TFile;
     expect(scanCardFile(app, hidden, DEFAULT_SETTINGS)).toBeNull();
     expect(readCardRecord(app, hidden, DEFAULT_SETTINGS)).toBeNull();
+  });
+
+  it('restores prior scheduling state or clears lazy-new fields on undo and rejects stale conflicts', async () => {
+    const fm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active' };
+    const { app } = host(fm);
+    const first = applyReview(null, 'card-1', 3, new Date('2026-03-01T10:00:00Z')).nextState;
+    await writeCardSchedulingState(app, file, first, 'active', null);
+    expect(fm.sr_reps).toBe(1);
+    await restoreCardSchedulingState(app, file, null, first);
+    expect(fm).toEqual({ sr_id: 'card-1', sr_status: 'active' });
+
+    await writeCardSchedulingState(app, file, first, 'active', null);
+    const second = applyReview(first, 'card-1', 3, new Date('2026-03-02T10:00:00Z')).nextState;
+    await writeCardSchedulingState(app, file, second, 'active', first);
+    await restoreCardSchedulingState(app, file, first, second);
+    expect(readCardFrontmatter(fm)?.fsrs).toEqual(first);
+    await expect(restoreCardSchedulingState(app, file, null, second)).rejects.toThrow(CardConflictError);
   });
 });

@@ -1,37 +1,11 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { parseCardMarkdown, type CardRecord, type CardStatus, type ParsedCard } from '../../core';
+import { useState } from 'preact/hooks';
+import type { CardRecord, CardStatus } from '../../core';
 import { formatCreated } from '../format';
 import type { WorkspaceProps } from '../host';
-import { markdownProps, RewriteForm, Sections, Topics, useCardContent } from './CardContent';
+import { useShortcuts } from '../useShortcuts';
+import { markdownProps, RewriteForm, Sections, Topics, useCardContent, useParsedCards } from './CardContent';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
-
-type ParsedOf = (path: string) => ParsedCard | null | undefined;
-
-/** Every draft's content, read a few files at a time and kept by revision so an edit re-reads one card, not all. */
-function useParsedCards({ host, contentRevision, settings }: WorkspaceProps, paths: readonly string[]): ParsedOf {
-  const cache = useRef(new Map<string, { revision: number; parsed: ParsedCard | null }>());
-  const [, refresh] = useState(0);
-  const key = paths.join('\n') + '\n' + contentRevision + '\n' + settings.headingAliases.question.join('\n');
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      for (let i = 0; i < paths.length && !cancelled; i += 6) {
-        await Promise.all(paths.slice(i, i + 6).map(async path => {
-          const revision = host.getCardRevision(path);
-          if (cache.current.get(path)?.revision === revision) return;
-          const source = await host.readCardMarkdown(path);
-          if (cancelled) return;
-          cache.current.set(path, { revision, parsed: source === null ? null
-            : parseCardMarkdown(source, { fallbackTitle: '', headingAliases: settings.headingAliases }) });
-        }));
-        if (!cancelled) refresh(value => value + 1);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [key, host, settings.headingAliases]);
-  return path => cache.current.get(path)?.parsed;
-}
 
 /** The first line of a question, without the markup a list row cannot show. */
 function headline(question: string): string {
@@ -41,7 +15,7 @@ function headline(question: string): string {
 export function DraftTriageView(props: WorkspaceProps) {
   const { host, app } = props;
   const drafts = props.cards.filter(item => item.status === 'draft');
-  const parsedOf = useParsedCards(props, drafts.map(item => item.path));
+  const parsedOf = useParsedCards(props, drafts);
   const [layout, setLayout] = useState<'single' | 'list'>('single');
   const [viewing, setViewing] = useState<string>();
   const [selected, setSelected] = useState<readonly string[]>([]);
@@ -57,23 +31,47 @@ export function DraftTriageView(props: WorkspaceProps) {
   // Only drafts still listed can be chosen, so one decided elsewhere drops out of the selection by itself.
   const chosen = selected.filter(path => decidable.some(item => item.path === path));
   const all = decidable.length > 0 && chosen.length === decidable.length;
+  const canApprove = Boolean(card && !busy && parsed && !parsed.questionFromTitle);
 
-  if (!card) return <section class="recraft-empty">
-    <h2>草稿已审完</h2>
-    <button onClick={() => void host.copyAiSpec()}>复制 AI 制卡规范</button>
-  </section>;
-
-  // Closures below cannot see the guard, so they work with a name that is known to be set.
-  const current: CardRecord = card;
-  function change(status: CardStatus, note?: string) {
+  function changeCard(target: CardRecord, status: CardStatus, note?: string) {
     if (busy) return;
     setBusy(true);
-    void host.updateCardStatus(current.path, status, note, {
-      status: current.status, ...(status === 'active' ? { note: current.note ?? '' } : {}),
+    void host.updateCardStatus(target.path, status, note, {
+      status: target.status, ...(status === 'active' ? { note: target.note ?? '' } : {}),
     }).then(ok => {
       if (ok) setWriting(undefined);
     }).finally(() => setBusy(false));
   }
+
+  useShortcuts(props, key => {
+    if (!card || layout !== 'single' || busy || writing) return false;
+    if (key === 'enter' && canApprove) { changeCard(card, 'active'); return true; }
+    if (key === 'r') { setWriting(card.path); return true; }
+    if (key === 'g') { changeCard(card, 'graduated'); return true; }
+    if (key === 'e') { void host.openCardForEdit(card.path); return true; }
+    if ((key === 'arrowright' || key === 'n') && following && ordered.length > 1) {
+      setViewing(following.path);
+      return true;
+    }
+    return false;
+  });
+
+  if (!card) return <section class="recraft-empty">
+    <div class="recraft-milestone">
+      <div class="recraft-milestone-icon"><Icon name="check-circle-2" /></div>
+      <h2>草稿已审完</h2>
+      <p>可以复制制卡规范交给外部 AI 生成新卡片，或直接开始复习。</p>
+      <div class="recraft-row recraft-milestone-actions">
+        <button class="recraft-outline" onClick={() => void host.copyAiSpec()}>
+          <Icon name="clipboard-copy" />复制 AI 制卡规范
+        </button>
+      </div>
+    </div>
+  </section>;
+
+  // Closures below cannot see the guard, so they work with a name that is known to be set.
+  const current: CardRecord = card;
+  const change = (status: CardStatus, note?: string) => changeCard(current, status, note);
   async function apply(status: 'active' | 'graduated') {
     if (busy) return;
     setBusy(true);
@@ -98,7 +96,9 @@ export function DraftTriageView(props: WorkspaceProps) {
         </div>
         <span class="recraft-pill">待审 {drafts.length} 张</span>
         {layout === 'single' && following && ordered.length > 1 &&
-          <button onClick={() => setViewing(following.path)}>下一张<Icon name="chevron-right" /></button>}
+          <button aria-keyshortcuts="ArrowRight" onClick={() => setViewing(following.path)}>
+            下一张<kbd>→</kbd><Icon name="chevron-right" />
+          </button>}
       </div>
     </div>
     {layout === 'list' ? <>
@@ -109,21 +109,22 @@ export function DraftTriageView(props: WorkspaceProps) {
       {ordered.map(item => {
         const waiting = unready(item);
         const created = formatCreated(item.createdAt, new Date());
+        const title = waiting ? item.title : headline(parsedOf(item.path)?.question ?? '') || item.title;
         return <div key={item.path} class="recraft-row recraft-between recraft-pick">
-          <label class="recraft-row recraft-pick-label">
+          <label class="recraft-pick-check" aria-label={'选择草稿：' + title}>
             <input type="checkbox" checked={chosen.includes(item.path)} disabled={busy || waiting}
               // Works from the previous selection, not from this render's, so quick clicks in a row all count.
               onChange={() => setSelected(previous => {
-                const kept = previous.filter(path => decidable.some(item => item.path === path));
+                const kept = previous.filter(path => decidable.some(entry => entry.path === path));
                 return kept.includes(item.path) ? kept.filter(path => path !== item.path) : [...kept, item.path];
               })} />
-            <button class="recraft-pick-text" disabled={busy}
-              onClick={() => { setViewing(item.path); setLayout('single'); }}>
-              {waiting ? item.title : headline(parsedOf(item.path)?.question ?? item.title)}
-            </button>
-            {waiting && <span class="recraft-muted">尚未填写问题</span>}
-            {created && <span class="recraft-muted">{created.label}</span>}
           </label>
+          <button class="recraft-pick-text" disabled={busy}
+            onClick={() => { setViewing(item.path); setLayout('single'); }}>
+            {title}
+          </button>
+          {waiting && <span class="recraft-muted recraft-pick-meta">尚未填写问题</span>}
+          {created && <span class="recraft-muted recraft-pick-meta">{created.label}</span>}
         </div>;
       })}
       <div class="recraft-row recraft-actions">
@@ -146,10 +147,12 @@ export function DraftTriageView(props: WorkspaceProps) {
         {writing === card.path
           ? <RewriteForm save={note => change('rewrite', note)} busy={busy} cancel={() => setWriting(undefined)} />
           : <div class="recraft-row">
-            <button class="mod-cta" disabled={busy || !parsed || parsed.questionFromTitle} onClick={() => change('active')}>加入复习</button>
-            <button disabled={busy} onClick={() => setWriting(card.path)}>标待改</button>
-            <button disabled={busy} onClick={() => change('graduated')}>归档</button>
-            <button onClick={() => void host.openCardForEdit(card.path)}>编辑原卡</button>
+            <button class="mod-cta" aria-keyshortcuts="Enter" disabled={!canApprove} onClick={() => change('active')}>
+              加入复习<kbd>Enter</kbd>
+            </button>
+            <button aria-keyshortcuts="R" disabled={busy} onClick={() => setWriting(card.path)}>标待改<kbd>R</kbd></button>
+            <button aria-keyshortcuts="G" disabled={busy} onClick={() => change('graduated')}>归档<kbd>G</kbd></button>
+            <button aria-keyshortcuts="E" onClick={() => void host.openCardForEdit(card.path)}>编辑原卡<kbd>E</kbd></button>
           </div>}
       </div>
     </>}

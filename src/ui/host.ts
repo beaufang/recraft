@@ -25,6 +25,13 @@ export interface SubmitReviewInput {
   durationMs: number;
 }
 
+export interface UndoReviewInput {
+  cardPath: string;
+  cardId: string;
+  previous: FsrsCardState | null;
+  expected: FsrsCardState;
+}
+
 export interface RecraftViewHost {
   readHistory(): Promise<ReviewHistory>;
   train?: (request: FitRequest, signal: AbortSignal) => Promise<FitResult>;
@@ -39,6 +46,7 @@ export interface RecraftViewHost {
   readSourceExcerpt(path: string): Promise<string | null>;
   resolveContextLinks(cardPath: string): ContextLink[];
   submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null>;
+  undoReview?(input: UndoReviewInput): Promise<boolean>;
   updateCardStatus(cardPath: string, status: CardStatus, note?: string, expected?: ExpectedCardStatus): Promise<boolean>;
   applySmoothReschedule(plan: ReschedulePlan): Promise<number>;
   openCardForEdit(cardPath: string): Promise<void>;

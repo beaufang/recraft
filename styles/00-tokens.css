@@ -4,10 +4,23 @@
   --rc-muted: color-mix(in srgb, var(--text-muted), var(--text-normal) 22%);
   --rc-border: color-mix(in srgb, var(--text-normal) 13%, var(--background-primary));
   --rc-soft: color-mix(in srgb, var(--text-normal) 4%, var(--background-primary));
+  --rc-track: color-mix(in srgb, var(--text-normal) 6%, var(--background-primary));
+  --rc-elevated: var(--background-primary);
   --rc-hover: color-mix(in srgb, var(--text-normal) 8%, var(--background-primary));
   --rc-ink: color-mix(in srgb, var(--text-normal) 89%, var(--background-primary));
-  --rc-sage: color-mix(in srgb, var(--text-normal) 60%, var(--color-green));
+  --rc-sage: color-mix(in srgb, var(--text-normal) 56%, var(--color-green));
   --rc-tint: color-mix(in srgb, var(--rc-sage) 8%, var(--rc-bg));
+  --rc-draft: color-mix(in srgb, var(--color-blue) 68%, var(--rc-text));
+  --rc-draft-bg: color-mix(in srgb, var(--color-blue) 10%, var(--rc-bg));
+  --rc-warn: color-mix(in srgb, var(--color-orange) 66%, var(--rc-text));
+  --rc-warn-bg: color-mix(in srgb, var(--color-orange) 11%, var(--rc-bg));
+  --rc-danger: color-mix(in srgb, var(--color-red) 66%, var(--rc-text));
+  --rc-danger-bg: color-mix(in srgb, var(--color-red) 9%, var(--rc-bg));
+  --rc-easy: color-mix(in srgb, var(--color-cyan, var(--color-blue)) 64%, var(--rc-text));
+  --rc-easy-bg: color-mix(in srgb, var(--color-cyan, var(--color-blue)) 9%, var(--rc-bg));
+  --rc-focus-ring: color-mix(in srgb, var(--rc-sage) 24%, transparent);
+  --rc-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --rc-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.04);
   --rc-font: var(--font-interface);
   --rc-gap: 20px;
   --rc-gutter: clamp(16px, 4cqi, 44px);
@@ -15,4 +28,16 @@
   --rc-column: 680px;
   --rc-small: var(--font-ui-small, 13px);
   --rc-body: var(--font-ui-medium, 15px);
+}
+
+.theme-dark .recraft-root {
+  --rc-track: color-mix(in srgb, var(--text-normal) 5%, var(--background-primary));
+  --rc-elevated: color-mix(in srgb, var(--text-normal) 12%, var(--background-primary));
+  --rc-tint: color-mix(in srgb, var(--rc-sage) 15%, var(--rc-bg));
+  --rc-draft-bg: color-mix(in srgb, var(--color-blue) 16%, var(--rc-bg));
+  --rc-warn-bg: color-mix(in srgb, var(--color-orange) 16%, var(--rc-bg));
+  --rc-danger-bg: color-mix(in srgb, var(--color-red) 15%, var(--rc-bg));
+  --rc-easy-bg: color-mix(in srgb, var(--color-cyan, var(--color-blue)) 15%, var(--rc-bg));
+  --rc-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.36);
+  --rc-shadow-card: 0 3px 10px rgba(0, 0, 0, 0.28);
 }

@@ -63,6 +63,36 @@ export class ReviewLogStore {
     return this.pending;
   }
 
+  removeLastMatching(ts: string, cardId: string): Promise<boolean> {
+    this.pending = this.pending.then(async () => {
+      const { adapter } = this.app.vault;
+      const path = this.getLogFilePath();
+      if (!await adapter.exists(path)) return false;
+      const content = await adapter.read(path);
+      const lines = content.split(/\r?\n/);
+      let removed = false;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const raw = lines[i]?.trim();
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as { ts?: unknown; cardId?: unknown };
+          if (parsed.ts === ts && parsed.cardId === cardId) {
+            lines.splice(i, 1);
+            removed = true;
+            break;
+          }
+        } catch {
+          // Ignore malformed lines while scanning backwards.
+        }
+      }
+      if (!removed) return false;
+      const next = lines.filter(line => line.trim().length > 0).join('\n');
+      await adapter.write(path, next ? next + '\n' : '');
+      return true;
+    }).catch(() => false);
+    return this.pending;
+  }
+
   async readAllMerged(): Promise<ReviewLogEntry[]> {
     return (await this.readHistory()).entries;
   }

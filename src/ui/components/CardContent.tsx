@@ -1,8 +1,35 @@
 import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { parseCardMarkdown, type CardRecord, type RevealSection } from '../../core';
+import { parseCardMarkdown, type CardRecord, type ParsedCard, type RevealSection } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { MarkdownBlock } from './MarkdownBlock';
+
+export type ParsedOf = (path: string) => ParsedCard | null | undefined;
+
+/** Reads card bodies a few files at a time and caches by revision so editing one note re-reads only that card. */
+export function useParsedCards({ host, contentRevision, settings }: WorkspaceProps, list: readonly CardRecord[]): ParsedOf {
+  const cache = useRef(new Map<string, { revision: number; parsed: ParsedCard | null }>());
+  const [, refresh] = useState(0);
+  const key = list.map(item => item.path).join('\n') + '\n' + contentRevision + '\n' + settings.headingAliases.question.join('\n');
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      for (let i = 0; i < list.length && !cancelled; i += 6) {
+        await Promise.all(list.slice(i, i + 6).map(async item => {
+          const revision = host.getCardRevision(item.path);
+          if (cache.current.get(item.path)?.revision === revision) return;
+          const source = await host.readCardMarkdown(item.path);
+          if (cancelled) return;
+          cache.current.set(item.path, { revision, parsed: source === null ? null
+            : parseCardMarkdown(source, { fallbackTitle: item.title, headingAliases: settings.headingAliases }) });
+        }));
+        if (!cancelled) refresh(value => value + 1);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [key, host, settings.headingAliases]);
+  return path => cache.current.get(path)?.parsed;
+}
 
 export function useCardContent(
   { host, contentRevision, settings }: WorkspaceProps, card?: CardRecord,

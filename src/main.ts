@@ -8,13 +8,13 @@ import {
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
   extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
-  type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
+  restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
   ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
   RECRAFT_VIEW_TYPE, RecraftView, type NavigationRequest, type RecraftViewHost,
-  type SubmitReviewInput, type WorkspaceTab,
+  type SubmitReviewInput, type UndoReviewInput, type WorkspaceTab,
 } from './ui';
 
 export default class RecraftPlugin extends Plugin {
@@ -159,6 +159,7 @@ export default class RecraftPlugin extends Plugin {
         return file ? resolveCardContextLinks(this.app, file, this.settings) : [];
       },
       submitReview: input => this.submitReview(input),
+      undoReview: input => this.undoReview(input),
       updateCardStatus: (path, status, note, expected) => this.updateCardStatus(path, status, note, expected),
       applySmoothReschedule: plan => this.applySmoothReschedule(plan),
       openCardForEdit: path => this.openNote(path, leaf, 'edit'),
@@ -269,6 +270,31 @@ export default class RecraftPlugin extends Plugin {
         new Notice('未能保存评分，请检查卡片状态后重试。');
       }
       return null;
+    }
+  }
+
+  private async undoReview(input: UndoReviewInput): Promise<boolean> {
+    const { cardPath, cardId, previous, expected } = input;
+    const file = this.fileFor(cardPath);
+    const card = this.cardMap.get(cardPath);
+    if (!file || !card || card.id !== cardId) {
+      new Notice('卡片已变更，无法撤销刚才的评分。');
+      return false;
+    }
+    try {
+      await restoreCardSchedulingState(this.app, file, previous, expected);
+      this.cardMap.set(cardPath, { ...card, fsrs: previous });
+      this.refreshOpenViews();
+      await this.logStore.removeLastMatching(expected.lastReview, cardId);
+      return true;
+    } catch (error) {
+      if (error instanceof CardConflictError) {
+        new Notice('该卡片已在别处更新，无法撤销。');
+        this.refreshFile(file);
+      } else {
+        new Notice('未能撤销评分，请重试。');
+      }
+      return false;
     }
   }
 

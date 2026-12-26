@@ -50,7 +50,7 @@ export function App(props: AppProps) {
   return <div class="recraft-root">
     {tab === 'review'
       ? <ReviewSessionView {...props} options={session} home={() => navigate('hub')} />
-      : tab === 'browse' ? <BrowseView {...props} initialFilter={filter} home={() => navigate('hub')} />
+      : tab === 'browse' ? <BrowseView {...props} initialFilter={filter} home={() => navigate('hub')} navigate={navigate} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
         editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}

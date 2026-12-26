@@ -193,6 +193,22 @@ export async function writeCardSchedulingState(
   });
 }
 
+export async function restoreCardSchedulingState(
+  app: App,
+  file: TFile,
+  previous: FsrsCardState | null,
+  expected: FsrsCardState,
+): Promise<void> {
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    checkSchedule(readCardFrontmatter(fm), expected);
+    if (previous) {
+      setSchedule(fm, previous);
+    } else {
+      for (const key of schedulingKeys) delete fm[key];
+    }
+  });
+}
+
 export async function commitCardReview(
   app: App,
   file: TFile,

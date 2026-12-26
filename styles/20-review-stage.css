@@ -42,32 +42,7 @@
 
 .recraft-counter { margin-left: auto; white-space: nowrap; }
 
-.recraft-more { position: relative; }
-.recraft-more summary {
-  list-style: none;
-  display: flex;
-  padding: 8px;
-  cursor: pointer;
-  border-radius: 7px;
-}
-
-.recraft-more[open] summary, .recraft-more summary:hover { background: var(--rc-soft); }
-.recraft-more > div {
-  position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + 5px);
-  z-index: 2;
-  width: 152px;
-  display: grid;
-  padding: 5px;
-  border: 1px solid var(--rc-border);
-  border-radius: var(--rc-radius);
-  background: var(--rc-bg);
-  box-shadow: var(--shadow-s);
-}
-
-.recraft-more button { justify-content: flex-start; color: var(--rc-text); }
-.recraft-more kbd { margin-left: auto; }
+.recraft-more-btn { padding: 7px; }
 
 .recraft-root button kbd {
   display: inline-flex;
@@ -101,6 +76,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding-inline: var(--rc-gutter);
   display: flex;
   flex-direction: column;
@@ -110,14 +86,14 @@
   flex: none;
   width: min(100%, var(--rc-column));
   margin-inline: auto;
-  padding-block: 32px;
+  padding-block: 28px 40px;
 }
 
+/* Calm upper-third optical anchor while recalling: avoids violent vertical/horizontal jumps on reveal. */
 .is-recalling .recraft-reading {
-  width: min(100%, 810px);
-  text-align: center;
-  margin-block: auto;
-  padding-bottom: clamp(84px, 13vh, 150px);
+  width: min(100%, var(--rc-column));
+  padding-top: clamp(44px, 11vh, 112px);
+  padding-bottom: 48px;
 }
 
 .recraft-markdown-block {
@@ -131,18 +107,85 @@
 .recraft-markdown-block > div > :last-child { margin-bottom: 0; }
 .recraft-markdown-block :is(pre, table, ul, ol, blockquote) { text-align: start; }
 .recraft-markdown-block :is(pre, table) { overflow: auto; max-width: 100%; }
-.recraft-markdown-block table { display: block; }
-.recraft-markdown-block img { max-width: 100%; }
+.recraft-markdown-block pre {
+  position: relative;
+  padding: 14px 16px;
+  margin: 14px 0;
+  border-radius: var(--rc-radius);
+  border: 1px solid var(--rc-border);
+  background: var(--rc-soft);
+  font-size: 0.88em;
+  line-height: 1.65;
+}
+.recraft-markdown-block pre > code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.recraft-markdown-block :not(pre) > code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--rc-soft);
+  border: 1px solid color-mix(in srgb, var(--rc-border) 65%, transparent);
+  font-size: 0.86em;
+  word-break: break-word;
+}
+.recraft-markdown-block pre button.copy-code-button {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  min-height: 28px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--rc-bg);
+  border: 1px solid var(--rc-border);
+  color: var(--rc-muted);
+  opacity: 0.72;
+}
+.recraft-markdown-block pre:hover button.copy-code-button,
+.recraft-markdown-block pre button.copy-code-button:focus-visible {
+  opacity: 1;
+  color: var(--rc-text);
+}
+.recraft-markdown-block table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 0.92em;
+  line-height: 1.55;
+}
+.recraft-markdown-block :is(th, td) {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rc-border);
+  text-align: start;
+  vertical-align: top;
+}
+.recraft-markdown-block th {
+  font-weight: 600;
+  color: var(--rc-text);
+  background: var(--rc-soft);
+  border-top: 1px solid var(--rc-border);
+}
+.recraft-markdown-block blockquote {
+  margin: 14px 0;
+  padding: 4px 0 4px 16px;
+  border-inline-start: 3px solid var(--rc-border);
+  color: var(--rc-muted);
+}
+.recraft-markdown-block img { max-width: 100%; border-radius: 8px; }
 
-.recraft-meta { margin-bottom: 16px; color: var(--rc-muted); }
+.recraft-meta { margin-bottom: 14px; color: var(--rc-muted); gap: 0; }
+.recraft-meta > .recraft-icon { margin-inline-end: 6px; }
 .recraft-meta > span:not(.recraft-icon) {
   font-weight: 400;
-  border-left: 1px solid var(--rc-border);
-  padding-left: 12px;
-  margin-left: 4px;
+}
+.recraft-meta > span:not(.recraft-icon)::before {
+  content: "·";
+  margin-inline: 8px;
+  opacity: 0.45;
 }
 
-.is-recalling :is(.recraft-meta, .recraft-controls) { justify-content: center; }
 .recraft-question {
   font-size: clamp(20px, 2.5cqi, 24px);
   line-height: 1.55;
@@ -161,25 +204,27 @@
 }
 
 .is-recalling .recraft-question {
-  font-size: clamp(22px, 3cqi, 27px);
-  text-wrap: balance;
+  font-size: clamp(21px, 2.7cqi, 25px);
 }
 
 .recraft-hint {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 10px;
-  margin: 20px auto 0;
+  margin: 18px 0 0;
   padding: 12px 16px;
   text-align: start;
   width: fit-content;
+  max-width: 100%;
   color: var(--rc-sage);
   background: var(--rc-tint);
   border-radius: var(--rc-radius);
   font-size: var(--rc-small);
 }
 
-.is-revealed .recraft-hint { margin-left: 0; }
+.recraft-hint > .recraft-icon {
+  margin-top: 4px;
+}
 .recraft-points, .recraft-analysis {
   border-top: 1px solid var(--rc-border);
   padding-top: 20px;
@@ -196,10 +241,14 @@
   margin-inline: -10px;
   border-radius: 8px;
   cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 
 .recraft-check:hover { background: var(--rc-soft); }
-.recraft-check.is-hit { color: var(--rc-sage); }
+.recraft-check.is-hit {
+  color: var(--rc-sage);
+  background: var(--rc-tint);
+}
 .recraft-check input[type="checkbox"] { margin: 5px 0 0; flex: none; }
 .recraft-check input[type="checkbox"]:checked { background: var(--rc-sage); border-color: var(--rc-sage); }
 .recraft-analysis .recraft-markdown-block + .recraft-markdown-block { margin-top: 20px; }
@@ -242,7 +291,13 @@
 }
 .recraft-source + .recraft-source { margin-top: 8px; }
 .recraft-source button { border: none; font-weight: 600; }
-.recraft-excerpt { padding: 0 12px 12px; color: var(--rc-muted); font: var(--rc-small)/1.65 var(--rc-font); }
+.recraft-excerpt {
+  padding: 0 12px 12px;
+  color: var(--rc-muted);
+  font: var(--rc-small)/1.65 var(--rc-font);
+  max-height: 7.2em;
+  overflow: hidden;
+}
 .recraft-facts dl { margin: 0; }
 .recraft-facts dl div { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; }
 .recraft-facts dl div + div { border-top: 1px solid var(--rc-border); }
@@ -251,14 +306,39 @@
 .recraft-facts p { margin-bottom: 0; }
 
 .recraft-review .recraft-actions {
+  position: relative;
   width: min(var(--rc-column), 100% - 2 * var(--rc-gutter));
   margin-inline: auto;
   flex-shrink: 0;
   background: var(--rc-bg);
 }
 
-.recraft-rewrite { padding-block: 14px 28px; }
-.recraft-rewrite input[type="text"] { flex: 1; min-width: 140px; height: 42px; }
+.recraft-review.is-revealed .recraft-actions::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 24px;
+  background: linear-gradient(to top, var(--rc-bg), transparent);
+  pointer-events: none;
+}
+
+.recraft-rewrite {
+  padding-block: 14px 28px;
+  border-top: 1px solid var(--rc-border);
+}
+.recraft-rewrite input[type="text"] {
+  flex: 1;
+  min-width: 140px;
+  height: 42px;
+  padding-inline: 12px;
+  border: 1px solid var(--rc-border);
+  border-radius: 8px;
+  background: var(--rc-bg);
+  color: var(--rc-text);
+  box-shadow: none;
+}
 .recraft-ratings {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -310,20 +390,34 @@
 }
 
 @container recraft (max-width: 640px) {
-  .recraft-topbar { padding: 12px 0; gap: 8px; }
+  .recraft-topbar { padding: 8px 0; gap: 6px; }
   .recraft-topbar button span:not(.recraft-icon),
   .recraft-root button kbd,
   .recraft-inline { display: none; }
   .recraft-session-name { padding-left: 9px; }
-  .recraft-topbar button { padding-inline: 7px; }
-  .recraft-reading, .is-recalling .recraft-reading { padding-block: 18px; }
+  .recraft-topbar button { min-width: 44px; min-height: 44px; padding: 10px; }
+  .recraft-topbar > button { margin-left: -10px; }
+  .recraft-more summary { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+  .recraft-reading, .is-recalling .recraft-reading { padding-block: 18px 28px; }
   .recraft-review .recraft-actions {
     padding-block: 10px calc(12px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--rc-border);
   }
-  .recraft-dock { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
-  .recraft-dock .recraft-controls { margin-top: 0; flex: 1; gap: 6px; }
-  .recraft-dock button, .recraft-dock button.mod-cta { min-height: 44px; padding-inline: 9px; flex-grow: 1; font-size: var(--rc-small); }
+  .recraft-dock { display: flex; flex-direction: column; gap: 8px; }
+  .recraft-dock-secondary { flex-wrap: nowrap; justify-content: space-between; gap: 6px; width: 100%; }
+  .recraft-dock-secondary button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: var(--rc-small);
+    white-space: nowrap;
+  }
+  .recraft-dock button.recraft-dock-primary {
+    width: 100%;
+    min-height: 48px;
+    font-size: var(--rc-body);
+  }
   .recraft-ratings { padding: 8px 0 0; gap: 6px; border: none; }
   .recraft-ratings button { min-height: 58px; padding-inline: 2px; }
   .recraft-check { min-height: 48px; }
@@ -343,11 +437,107 @@
 .recraft-root .recraft-skip { font-weight: 400; }
 .recraft-markdown-block a.internal-link { color: var(--rc-sage); text-underline-offset: 3px; }
 .recraft-reading :is(.recraft-meta, .recraft-caption) { line-height: 1.5; }
-.recraft-ratings button:nth-child(3) { background: var(--rc-tint); border-color: color-mix(in srgb, var(--rc-sage) 18%, var(--rc-bg)); }
+.recraft-ratings button:nth-child(1):is(:hover, :focus-visible):enabled {
+  border-color: var(--rc-danger);
+  background: var(--rc-danger-bg);
+}
+.recraft-ratings button:nth-child(2):is(:hover, :focus-visible):enabled {
+  border-color: var(--rc-warn);
+  background: var(--rc-warn-bg);
+}
+.recraft-ratings button:nth-child(3) {
+  background: var(--rc-tint);
+  border-color: color-mix(in srgb, var(--rc-sage) 24%, var(--rc-bg));
+}
+.recraft-ratings button:nth-child(3):is(:hover, :focus-visible):enabled {
+  border-color: var(--rc-sage);
+}
+.recraft-ratings button:nth-child(4):is(:hover, :focus-visible):enabled {
+  border-color: var(--rc-easy);
+  background: var(--rc-easy-bg);
+}
+.recraft-ratings.is-all-hit button:nth-child(3),
+.recraft-ratings.is-all-hit button:nth-child(4) {
+  border-color: color-mix(in srgb, var(--rc-sage) 44%, var(--rc-bg));
+}
+
+.recraft-undo-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  background: var(--rc-soft);
+  border: 1px solid var(--rc-border);
+  font-size: var(--font-ui-smaller);
+  color: var(--rc-muted);
+  white-space: nowrap;
+}
+
+.recraft-undo-bar button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--rc-text);
+  font-size: var(--font-ui-smaller);
+}
+
+.recraft-milestone {
+  width: min(500px, 100%);
+  padding: 32px 28px;
+  border-radius: 16px;
+  border: 1px solid var(--rc-border);
+  background: var(--rc-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.recraft-milestone-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--rc-tint);
+  color: var(--rc-sage);
+}
+
+.recraft-milestone-icon .recraft-icon { --icon-size: 22px; }
+.recraft-milestone-icon.is-warn {
+  background: var(--rc-warn-bg);
+  color: var(--rc-warn);
+}
+
+.recraft-milestone-quote {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--rc-bg);
+  border: 1px solid var(--rc-border);
+  color: var(--rc-text);
+  font-size: var(--rc-body);
+  font-weight: 550;
+  text-align: start;
+}
+
+.recraft-milestone-title {
+  color: var(--rc-text);
+  font-weight: 550;
+}
+
+.recraft-milestone-actions {
+  margin-top: 6px;
+  justify-content: center;
+  gap: 10px;
+}
+
 .recraft-topbar .recraft-skip { gap: 5px; }
 @container recraft (max-width: 440px) {
-  .recraft-topbar > .recraft-row { gap: 0; }
+  .recraft-topbar > .recraft-row { gap: 2px; }
   .recraft-session-name { display: none; }
-  .recraft-dock .recraft-controls { justify-content: start; }
-  .recraft-dock .recraft-controls button { padding-inline: 5px; }
+  .recraft-dock-secondary button { padding-inline: 5px; font-size: var(--font-ui-smaller); }
 }

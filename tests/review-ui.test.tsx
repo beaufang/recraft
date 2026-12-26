@@ -464,8 +464,10 @@ describe('live review workspace', () => {
   it('keeps secondary actions in More, mobile rewrite and keyboard controls available', async () => {
     const { session, openCardForEdit, props, readCardMarkdown } = fixture();
     await session();
-    expect(root.querySelector('details.recraft-more[open]')).toBeNull();
-    expect(root.querySelectorAll('details.recraft-more button')).toHaveLength(3);
+    const more = root.querySelector<HTMLButtonElement>('button[aria-label="更多操作"]')!;
+    expect(more).toBeTruthy();
+    await act(() => { more.click(); });
+    expect(FakeMenu.last!.items.map(item => item.title)).toEqual(['标待改 (R)', '暂缓', '毕业']);
     expect(root.querySelector('footer .recraft-mobile')?.textContent).toBe('标待改');
     await act(() => { key('e'); key('h'); });
     expect(openCardForEdit).toHaveBeenCalledWith('Test.md');
@@ -475,6 +477,62 @@ describe('live review workspace', () => {
     expect(readCardMarkdown).toHaveBeenCalledTimes(1);
     await act(() => { key('r'); });
     expect(root.querySelector('input[aria-label="修订批注"]')).toBeTruthy();
+  });
+
+  it('keeps rapid key-point checks intact and adds calibration state when all points are checked', async () => {
+    const { session, readCardMarkdown } = fixture();
+    readCardMarkdown.mockResolvedValue('Q\n\n---\n\n## 要点\n- first\n- second\n\n## 解析\nanswer');
+    await session();
+    await act(() => button('全部展开').click());
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('.recraft-check input')];
+    expect(boxes).toHaveLength(2);
+    await act(() => { boxes[0]!.click(); boxes[1]!.click(); });
+    expect(root.textContent).toContain('命中 2 / 2');
+    expect(root.querySelector('.recraft-ratings')?.classList.contains('is-all-hit')).toBe(true);
+  });
+
+  it('undoes the last rating with Z and brings the card back without losing session progress integrity', async () => {
+    const { props, submitReview } = fixture();
+    const undoReview = vi.fn(async () => true);
+    const cards = [card('First'), card('Second', { path: 'Second.md' })];
+    await act(() => {
+      render(<ReviewSessionView {...props} host={{ ...props.host, undoReview }} cards={cards} home={vi.fn()}
+        options={{ scope: { kind: 'all' }, label: 'Test', budget: { kind: 'unlimited' } }} />, root);
+    });
+    const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await flush();
+    await act(() => button('揭晓答案').click());
+    await flush();
+    await act(() => button('记得').click());
+    await flush();
+    expect(submitReview).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain('已记为「记得」');
+    await act(() => { key('z'); });
+    await flush();
+    expect(undoReview).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain('已记为「记得」');
+    expect(root.querySelector('.recraft-topbar')?.textContent).toContain('0 张');
+  });
+
+  it('renders plain-body drafts without blank rows, avoids nested button inside label, and supports triage shortcuts', async () => {
+    const { props, readCardMarkdown, updateCardStatus, openCardForEdit } = fixture();
+    readCardMarkdown.mockResolvedValue('只有一段普通笔记内容，没有显式标题。');
+    const drafts = [card('PlainNote', { status: 'draft' })];
+    const settle = async () => {
+      for (let round = 0; round < 3; round++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await act(() => { render(<DraftTriageView {...props} cards={drafts} />, root); });
+    await settle();
+    await act(() => { button('列表').click(); });
+    expect(root.querySelector('label button')).toBeNull();
+    expect(root.querySelector('.recraft-pick-text')?.textContent).toBe('PlainNote');
+    await act(() => { button('PlainNote').click(); });
+    await settle();
+    await act(() => { key('e'); });
+    expect(openCardForEdit).toHaveBeenCalledWith('PlainNote.md');
+    await act(() => { key('Enter'); });
+    await settle();
+    expect(updateCardStatus).toHaveBeenCalledWith('PlainNote.md', 'active', undefined, { status: 'draft', note: '' });
   });
 
   it('offers repair for corrupt cards and suppresses empty-scope retention in the hub', async () => {
@@ -784,7 +842,7 @@ describe('card gallery and list', () => {
       await flush();
       expect(root.querySelector<HTMLSelectElement>('select[aria-label="卡片状态"]')?.value).toBe(filter);
       expect(tiles()).toHaveLength(count);
-      await act(() => button('返回').click());
+      await act(() => button('复习').click());
     }
     // A due topic offers a start on its face, so browsing goes through its menu.
     await act(() => topicCard('systems').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());

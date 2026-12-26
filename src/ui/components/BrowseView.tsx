@@ -1,16 +1,21 @@
 import { useSwipe } from '../useSwipe';
 import { useMemo, useState } from 'preact/hooks';
 import type { AdHocScope, CardRecord } from '../../core';
-import type { BrowseFilter, WorkspaceProps } from '../host';
+import type { BrowseFilter, WorkspaceProps, WorkspaceTab } from '../host';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, useCardContent } from './CardContent';
 import { formatCreated } from '../format';
+import { WorkspaceHeader } from './HubView';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 import { CardAnswer, CardGallery, statuses } from './CardGallery';
 import { buckets, sortNames, useBrowseCards, type SortField } from './useBrowseCards';
 
-export function BrowseView(props: WorkspaceProps & { home: () => void; initialFilter?: BrowseFilter }) {
+export function BrowseView(props: WorkspaceProps & {
+  home: () => void;
+  initialFilter?: BrowseFilter;
+  navigate?: (tab: WorkspaceTab, filter?: BrowseFilter) => void;
+}) {
   const { cards, settings, home, initialFilter } = props;
   const [status, setStatus] = useState<string>(initialFilter?.status ?? '');
   const [topic, setTopic] = useState(initialFilter?.topic ?? '');
@@ -65,15 +70,17 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
     if (next) setPath(next.path);
   }
   return <main class="recraft-session recraft-browser">
+    {!single && props.navigate && <WorkspaceHeader cards={cards} tab="browse" navigate={props.navigate} host={props.host} className="recraft-browser-nav" />}
     <header class="recraft-row recraft-browse-head">
-      <button onClick={single ? () => setSingle(false) : home}>
+      {(single || !props.navigate) && <button onClick={single ? () => setSingle(false) : home}>
         <Icon name="arrow-left" />返回
-      </button>
+      </button>}
       <div class="recraft-layout" role="group" aria-label="浏览方式">
         {([['cards', '卡片', 'layout-grid'], ['list', '列表', 'list'], ['single', '单卡', 'square']] as const)
           .map(([id, label, icon]) => <button key={id} aria-pressed={single ? id === 'single' : id === layout}
             disabled={id === 'single' && !current} onClick={() => {
               if (id !== 'single') setLayout(id);
+              else setFiltering(false);
               setSingle(id === 'single');
             }}><Icon name={icon} />{label}</button>)}
       </div>
@@ -134,7 +141,7 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
       </div>}
     </header>
     {current && <CardGallery {...props} key={JSON.stringify([topic, status, folder, query])} list={list}
-      hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />}
+      hidden={single} layout={layout} open={selected => { setPath(selected); setFiltering(false); setSingle(true); }} />}
     {current ? single && <BrowseCard key={JSON.stringify([current.path, topic, status, folder, query])} {...props}
       card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} back={() => setSingle(false)} />
       : searching ? <section class="recraft-empty" role="status">正在搜索…</section>

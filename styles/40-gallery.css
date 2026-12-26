@@ -8,11 +8,20 @@
   flex-shrink: 0;
 }
 
+.recraft-browser-nav {
+  width: var(--rc-gallery-width);
+  margin-inline: auto;
+  padding-top: clamp(14px, 2.5cqi, 28px);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rc-border);
+  flex-shrink: 0;
+}
+
 .recraft-layout {
   display: flex;
   gap: 2px;
   border-radius: 10px;
-  background: var(--rc-soft);
+  background: var(--rc-track);
   padding: 3px;
 }
 
@@ -27,8 +36,8 @@
 
 :is(.recraft-browser, .recraft-triage) .recraft-layout button[aria-pressed="true"] {
   color: var(--rc-text);
-  background: var(--rc-bg);
-  box-shadow: 0 1px 3px var(--rc-border);
+  background: var(--rc-elevated);
+  box-shadow: var(--rc-shadow-sm);
   font-weight: 600;
 }
 
@@ -84,11 +93,13 @@
   border-radius: 13px;
   border: 1px solid var(--rc-border);
   padding: 18px 19px 12px;
-  box-shadow: 0 2px 5px color-mix(in srgb, var(--rc-text) 3%, transparent);
+  box-shadow: var(--rc-shadow-card);
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 }
 
 .is-cards .recraft-tile-body:is(:hover, :focus-within) {
   border-color: color-mix(in srgb, var(--rc-sage) 52%, var(--rc-border));
+  transform: translateY(-1px);
 }
 
 .recraft-tile-meta {
@@ -124,8 +135,14 @@
   background: var(--rc-faint, var(--text-faint));
   border-radius: 50%;
 }
-.recraft-status.is-active::before { background: color-mix(in srgb, var(--rc-sage) 68%, var(--rc-bg)); }
-.recraft-status:is(.is-draft, .is-rewrite)::before { background: var(--color-orange); }
+.recraft-status.is-active::before { background: var(--rc-sage); }
+.recraft-status.is-draft::before { background: var(--rc-draft); }
+.recraft-status.is-rewrite::before { background: var(--rc-warn); }
+.recraft-status.is-paused::before { background: var(--rc-muted); opacity: 0.65; }
+.recraft-status.is-graduated::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--rc-muted);
+}
 .is-cards .recraft-tile-meta { justify-content: space-between; flex-direction: row-reverse; }
 
 /* What a tile is besides its status: its topic and when it was created. */
@@ -210,7 +227,7 @@
   gap: 4px;
 }
 
-.recraft-tile-actions .recraft-tile-flip { margin-right: auto; }
+.recraft-tile-actions .recraft-tile-flip { margin-right: auto; min-width: 72px; justify-content: flex-start; }
 .recraft-tile-actions button:not(.recraft-tile-open) { position: relative; z-index: 1; }
 .recraft-tile-actions .recraft-tile-open::after {
   content: "";
@@ -235,7 +252,21 @@
 .is-list .recraft-tile-body:hover { background: var(--rc-soft); }
 .is-list .recraft-tile-question { grid-column: 1; grid-row: 1; font-weight: 500; }
 .is-list .recraft-tile-question .recraft-markdown-block { -webkit-line-clamp: 1; max-height: 1.6em; }
-.is-list .recraft-tile-meta { grid-column: 2; grid-row: 1; }
+.is-list .recraft-tile-meta {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 66px auto;
+  align-items: center;
+  gap: 10px;
+}
+.is-list .recraft-tile-facts {
+  display: grid;
+  grid-template-columns: 104px 86px;
+  align-items: center;
+  gap: 10px;
+}
+.is-list .recraft-tile-time { justify-content: flex-end; }
 .is-list .recraft-tile-actions { grid-column: 3; grid-row: 1; }
 .is-list .recraft-analysis {
   grid-column: 1 / -1;
@@ -253,23 +284,26 @@
 @container recraft (max-width: 820px) {
   .recraft-collection.is-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .is-list .recraft-tile-tag { display: none; }
+  .is-list .recraft-tile-meta { grid-template-columns: 64px auto; gap: 8px; }
+  .is-list .recraft-tile-facts { grid-template-columns: 82px; gap: 0; }
   .is-list .recraft-tile-body { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
 }
 @container recraft (max-width: 640px) {
   .recraft-browser { --rc-tile-gap: 10px; }
   .recraft-browser .recraft-layout { margin-left: auto; }
-  .recraft-browser .recraft-layout button { padding-inline: 9px; min-height: 36px; }
+  .recraft-browser .recraft-layout button { padding-inline: 10px; min-height: 40px; }
   .recraft-layout .recraft-icon { display: none; }
-  .recraft-gallery-summary { padding-block: 4px; }
+  .recraft-gallery-summary { padding-block: 6px; }
   .is-cards .recraft-tile-body { padding: 11px 11px 4px; }
   .is-cards .recraft-tile-question { margin: 12px 0; font-size: 0.96em; }
   .recraft-tile-meta { gap: 5px; }
-  .is-cards .recraft-status.is-active { font-size: 0; gap: 0; }
   .recraft-result-title strong { font-size: 1.1em; }
   .recraft-tile-tag { font-size: 12px; }
   .is-cards .recraft-tile-actions { margin-inline: -4px; }
   .recraft-tile-actions { gap: 0; }
-  .recraft-browser .recraft-tile-actions button { padding: 4px; min-width: 36px; min-height: 40px; }
+  .recraft-tile-actions .recraft-tile-flip { min-width: 0; }
+  .recraft-browser .recraft-tile-actions button { padding: 4px; min-width: 40px; min-height: 42px; }
+  .recraft-browser .recraft-browse-head > button { min-height: 40px; }
   .is-list .recraft-tile-body { padding-inline: 0; grid-template-columns: minmax(0, 1fr) auto; }
   .is-list .recraft-tile-meta { display: none; }
   .is-list .recraft-tile-actions { grid-column: 2; }

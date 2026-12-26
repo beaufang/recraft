@@ -220,11 +220,13 @@ export class RecraftSettingTab extends PluginSettingTab {
     const percentSlider = (key: 'desiredRetention', name: string, desc: string) =>
       row(name, desc, setting => {
         const shown = () => Math.round(plugin.settings[key] * 100);
+        const hint = (pct: number) => pct >= 93 ? ' · 记忆更牢，复习更密'
+          : pct <= 84 ? ' · 轻松省时' : ' · 推荐平衡';
         setting.controlEl.addClass('recraft-percent');
-        const label = setting.controlEl.createSpan({ cls: 'recraft-percent-value', text: shown() + '%' });
+        const label = setting.controlEl.createSpan({ cls: 'recraft-percent-value', text: shown() + '%' + hint(shown()) });
         setting.addSlider(control => control.setLimits(70, 97, 1).setValue(shown()).onChange(async input => {
           const value = parseNumber(key, input / 100);
-          if (value !== undefined && await plugin.updateSettings({ [key]: value })) label.textContent = input + '%';
+          if (value !== undefined && await plugin.updateSettings({ [key]: value })) label.textContent = input + '%' + hint(input);
           else control.setValue(shown());
         }));
       });

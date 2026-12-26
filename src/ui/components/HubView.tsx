@@ -52,7 +52,6 @@ export function HubView(props: Props) {
 }
 
 const origins = { tag: '标签分组', link: '来源笔记', custom: '自定义范围' } as const;
-const originIcons = { tag: 'hash', link: 'link-2', custom: 'bookmark' } as const;
 
 function topicScope(topic: TopicSummary): AdHocScope {
   if (topic.kind === 'saved') return { kind: 'saved', scopeId: topic.id };
@@ -177,7 +176,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
             class={'recraft-topic' + (saved ? ' is-saved' : '') + (topic.paused ? ' is-paused' : '')
               + (topic.priority === 'high' ? ' is-priority' : '')}>
             <div class="recraft-topic-head">
-              <Icon name={originIcons[topic.origin]} /><strong>{topic.label}</strong>
+              <strong>{topic.label}</strong>
               {saved && <span class="recraft-pill">已保存</span>}
               {topic.paused && <span class="recraft-pill is-paused">已暂停</span>}
             </div>
@@ -196,7 +195,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
               </> : <>
                 {vacation ? <span class="recraft-topic-quiet">假期中</span>
                   : topic.paused ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>
-                    <Icon name="play" />恢复复习</button>
+                    恢复复习<Icon name="arrow-right" /></button>
                   : due ? <button class="recraft-topic-start"
                     onClick={() => start({ label: topicName(topic), budget, scope: topicScope(topic) })}>
                     开始复习<Icon name="arrow-right" /></button>

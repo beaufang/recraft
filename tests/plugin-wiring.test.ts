@@ -344,14 +344,17 @@ describe('plugin host', () => {
   it('refreshes context separately on resolve, deletion or rename of a non-card', async () => {
     const { host, emit, renderView, file } = await setup();
     const other = { path: 'Other.md' };
+    const settled = () => new Promise<void>(resolve => setTimeout(resolve, 10));
     emit('changed', other);
     emit('resolve', other);
     expect(host.getContextRevision()).toBe(1);
+    await settled();
     expect(renderView).toHaveBeenCalledTimes(1);
     emit('delete', other);
     emit('rename', other, 'Old.md');
     expect(host.getContextRevision()).toBe(3);
-    expect(renderView).toHaveBeenCalledTimes(3);
+    await settled();
+    expect(renderView).toHaveBeenCalledTimes(2);
     expect(host.getContentRevision()).toBe(0);
     emit('changed', file);
     expect(host.getContentRevision()).toBe(1);

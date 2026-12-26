@@ -21,6 +21,7 @@ export default class RecraftPlugin extends Plugin {
   private readonly fileRevisions = new Map<string, number>();
   private contentRevision = 0;
   private contextRevision = 0;
+  private refreshQueued = false;
   private pendingSettings = Promise.resolve(true);
   private readonly logStore = new ReviewLogStore(this.app, this.manifest.id);
   private readonly leafManager = new RecraftLeafManager(this.app);
@@ -381,10 +382,17 @@ export default class RecraftPlugin extends Plugin {
     this.refreshOpenViews();
   }
 
+  /** At most one render per frame: a cold start emits a burst of cache events, one per card. */
   private refreshOpenViews(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(RECRAFT_VIEW_TYPE)) {
-      if (leaf.view instanceof RecraftView) leaf.view.renderView();
-    }
+    if (this.refreshQueued) return;
+    this.refreshQueued = true;
+    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (run: () => void) => setTimeout(run, 0);
+    frame(() => {
+      this.refreshQueued = false;
+      for (const leaf of this.app.workspace.getLeavesOfType(RECRAFT_VIEW_TYPE)) {
+        if (leaf.view instanceof RecraftView) leaf.view.renderView();
+      }
+    });
   }
 
   private async activateView(tab?: WorkspaceTab, panel?: NavigationRequest['panel']): Promise<void> {

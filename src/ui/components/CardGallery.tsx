@@ -19,6 +19,14 @@ export function CardAnswer({ parsed, path, host, app }: Pick<WorkspaceProps, 'ho
 }
 
 const batch = 20;
+const track = 4;
+
+/** Spans 4px grid tracks for a tile of the given height; equal values are skipped so nothing re-enters. */
+function fitTile(tile: HTMLElement, height: number): void {
+  if (height <= 0) return;
+  const span = String(Math.ceil(height / track));
+  if (span !== tile.style.getPropertyValue('--rc-span')) tile.style.setProperty('--rc-span', span);
+}
 
 interface GalleryProps extends WorkspaceProps {
   list: readonly CardRecord[];
@@ -35,12 +43,30 @@ export function CardGallery(props: GalleryProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const position = useRef(0);
+  const collection = useRef<HTMLDivElement>(null);
   const moreAvailable = limit < list.length;
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && !hidden) el.scrollTop = position.current;
   }, [hidden]);
+
+  // Tile spans follow DOM changes before paint: mounting, revealing and Markdown rendering.
+  // Writing them from a ResizeObserver callback resized the collection while its notifications
+  // were still being delivered, which the browser reports as an observer loop on every mount.
+  useLayoutEffect(() => {
+    const el = collection.current;
+    if (!el || layout !== 'cards' || typeof MutationObserver === 'undefined') return;
+    const measure = () => {
+      const tiles = Array.from(el.children) as HTMLElement[];
+      const heights = tiles.map(tile => tile.offsetHeight);
+      tiles.forEach((tile, index) => fitTile(tile, heights[index] ?? 0));
+    };
+    measure();
+    const observer = new MutationObserver(measure);
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [layout]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -71,7 +97,7 @@ export function CardGallery(props: GalleryProps) {
     <div class="recraft-gallery-scroll" ref={scroller} onScroll={event => {
       if (!hidden) position.current = event.currentTarget.scrollTop;
     }}>
-      <div class={'recraft-collection is-' + layout}>
+      <div ref={collection} class={'recraft-collection is-' + layout}>
         {list.slice(0, limit).map(card => <GalleryItem key={card.path} {...props} card={card}
           contentRevision={props.host.getCardRevision(card.path)} revealed={expand !== exceptions.has(card.path)}
           toggle={() => toggle(card.path)} open={() => {
@@ -95,16 +121,11 @@ function GalleryItem(props: WorkspaceProps & {
   const folder = card.path.split('/').slice(-2, -1)[0];
   const empty = parsed?.hasExplicitSplit && parsed.question === card.title && /^闪卡 [0-9]{8}-[0-9]{6}/.test(card.title);
 
-  // Span 4px grid tracks so later cards fill gaps even when Markdown or images finish loading late.
+  // Size changes that come without a DOM mutation, such as an image that finishes loading.
   useLayoutEffect(() => {
     const el = tile.current;
     if (!el || layout !== 'cards' || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(entries => {
-      for (const entry of entries) {
-        const height = entry.borderBoxSize[0]?.blockSize ?? el.offsetHeight;
-        if (height > 0) el.setCssProps({ '--rc-span': String(Math.ceil(height / 4)) });
-      }
-    });
+    const observer = new ResizeObserver(() => fitTile(el, el.offsetHeight));
     observer.observe(el, { box: 'border-box' });
     return () => observer.disconnect();
   }, [layout]);

@@ -76,7 +76,7 @@ it('sets and clears the vacation timestamp through the native toggle', async () 
   }) } as unknown as RecraftSettingsHost;
   const tab = new RecraftSettingTab({} as App, plugin);
   const toggle = tab.getSettingDefinitions().flatMap(group => group.items)
-    .find(item => item.name === 'Global vacation mode');
+    .find(item => item.name === '假期模式');
   let change: (value: boolean) => Promise<void>;
   const control = {
     setValue: () => control,
@@ -89,6 +89,32 @@ it('sets and clears the vacation timestamp through the native toggle', async () 
   await change!(false);
   expect(plugin.settings.vacationStartedAt).toBeNull();
   expect(plugin.updateSettings).toHaveBeenCalledTimes(2);
+});
+
+it('edits the desired retention as a percentage', async () => {
+  const plugin = { settings: DEFAULT_SETTINGS, updateSettings: vi.fn(async patch => {
+    plugin.settings = mergeSettings({ ...plugin.settings, ...patch });
+    return true;
+  }) } as unknown as RecraftSettingsHost;
+  const tab = new RecraftSettingTab({} as App, plugin);
+  const slider = tab.getSettingDefinitions().flatMap(group => group.items).find(item => item.name === '目标记忆率');
+  const limits: number[] = [];
+  let shown = 0;
+  let change: (value: number) => Promise<void>;
+  const control = {
+    setLimits: (min: number, max: number, step: number) => { limits.push(min, max, step); return control; },
+    setValue: (value: number) => { shown = value; return control; },
+    onChange: (fn: typeof change) => { change = fn; },
+  };
+  const setting = {
+    controlEl: { createSpan: () => ({ textContent: '' }), addClass: () => {} },
+    addSlider: (fn: (value: typeof control) => void) => fn(control),
+  } as unknown as Setting;
+  slider?.render(setting);
+  expect(limits).toEqual([70, 97, 1]);
+  expect(shown).toBe(90);
+  await change!(85);
+  expect(plugin.settings.desiredRetention).toBe(0.85);
 });
 
 it('reads reused definitions lazily, debounces input, restores failed edits and flushes on hide', async () => {

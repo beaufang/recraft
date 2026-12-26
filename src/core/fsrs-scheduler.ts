@@ -53,6 +53,15 @@ export interface SchedulerOptions {
   readonly leechStep?: number;
 }
 
+export type DifficultyBand = 'easy' | 'fair' | 'hard';
+
+/** A coarse reading of the FSRS difficulty (1–10, higher is harder) in the bands a reader can act on. */
+export function difficultyBand(difficulty: number): DifficultyBand {
+  if (!Number.isFinite(difficulty)) return 'fair';
+  if (difficulty < 4) return 'easy';
+  return difficulty > 7 ? 'hard' : 'fair';
+}
+
 export type IntervalUnit = 'minute' | 'hour' | 'day' | 'month' | 'year';
 
 /** The time until a card is due again, split so each surface can phrase it in its own words. */

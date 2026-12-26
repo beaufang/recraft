@@ -213,20 +213,31 @@ export class RecraftSettingTab extends PluginSettingTab {
         const value = parseNumber(key, Number(input));
         return input.trim() && value !== undefined ? { [key]: value } : undefined;
       });
+    const percentSlider = (key: 'desiredRetention', name: string, desc: string) =>
+      row(name, desc, setting => {
+        const shown = () => Math.round(plugin.settings[key] * 100);
+        setting.controlEl.addClass('recraft-percent');
+        const label = setting.controlEl.createSpan({ cls: 'recraft-percent-value', text: shown() + '%' });
+        setting.addSlider(control => control.setLimits(70, 97, 1).setValue(shown()).onChange(async input => {
+          const value = parseNumber(key, input / 100);
+          if (value !== undefined && await plugin.updateSettings({ [key]: value })) label.textContent = input + '%';
+          else control.setValue(shown());
+        }));
+      });
     const stepField = (key: 'learningSteps' | 'relearningSteps', name: string) =>
-      field(name, 'Comma-separated intervals in minutes, hours or days, such as 1m, 10m, 1h.',
+      field(name, '用逗号分隔的间隔，可用分钟（m）、小时（h）或天（d），如 1m, 10m, 1h。',
         () => plugin.settings[key].join(', '), input => {
           const items = strings(input.split(','));
           return items.length && items.every(validStep) ? { [key]: items } : undefined;
         });
     const aliasField = (key: keyof HeadingAliases, name: string) =>
-      field(name, 'Comma-separated headings without the leading hashes.',
+      field(name, '用逗号分隔的标题名，不带 # 号。',
         () => plugin.settings.headingAliases[key].join(', '), input =>
           ({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(',') } }));
 
     return [
-      group('Discovery & privacy',
-        field('Excluded folders', 'Comma-separated vault paths to ignore.',
+      group('扫描范围',
+        field('排除文件夹', '逗号分隔的库内路径，这些位置的笔记不会被当作卡片。',
           () => plugin.settings.excludedFolders.join(', '), input => ({ excludedFolders: strings(input.split(',')) })),
       ),
       group('新建卡片',
@@ -251,41 +262,39 @@ export class RecraftSettingTab extends PluginSettingTab {
         toggle('附加来源链接', '划词制卡时在答案末尾添加来源笔记双链。',
           () => plugin.settings.linkSource, linkSource => ({ linkSource })),
       ),
-      group('FSRS-6 scheduling',
-        numberField('desiredRetention', 'Global desired retention', 'Target recall probability from 0.70 to 0.97.'),
-        numberField('dayRolloverHour', 'Day rollover hour', 'Local hour from 0 to 23 when the study day starts.'),
-        toggle('Enable short-term steps', 'Use learning and relearning intervals before regular reviews.',
+      group('复习节奏（FSRS-6）',
+        percentSlider('desiredRetention', '目标记忆率', '复习时希望还能记住的卡片比例。越高，复习越频繁；90% 适合大多数人。'),
+        numberField('dayRolloverHour', '每日刷新时刻', '学习日从本地几点开始（0–23），过了这个时刻，新一天的到期卡才会出现。'),
+        toggle('短期学习步骤', '新卡和遗忘卡先经过几分钟到几天的短间隔，再进入常规复习。',
           () => plugin.settings.enableShortTerm, value => ({ enableShortTerm: value })),
-        stepField('learningSteps', 'Learning steps'),
-        stepField('relearningSteps', 'Relearning steps'),
-        toggle('Enable interval fuzz', 'Vary intervals slightly to spread reviews across days.',
+        stepField('learningSteps', '学习步骤'),
+        stepField('relearningSteps', '重学习步骤'),
+        toggle('间隔扰动', '给间隔加一点随机浮动，让复习日期分散开。',
           () => plugin.settings.enableFuzz, value => ({ enableFuzz: value })),
       ),
-      group('Adult rhythm & leeches',
-        toggle('Global vacation mode', 'Pause the review queue without changing card history.',
+      group('节奏与水蛭',
+        toggle('假期模式', '暂停复习队列，不改动卡片的历史记录。',
           () => plugin.settings.vacationMode, value => ({
             vacationMode: value, vacationStartedAt: value ? new Date().toISOString() : null,
           })),
-        numberField('dailyRescheduleCap', 'Daily smooth reschedule cap', 'Maximum overdue cards moved to each day.'),
-        numberField('newCardInterleaveRatio', 'New card interleave ratio',
-          'Reviews per new card. Use 0 to place new cards last.'),
-        numberField('leechThreshold', 'Leech threshold', 'Number of lapses before the first reminder.'),
-        numberField('leechStep', 'Leech reminder step', 'Additional lapses between reminders.'),
+        numberField('dailyRescheduleCap', '每日平滑摊薄上限', '平滑摊薄积压的逾期卡时，每一天最多接收几张。'),
+        numberField('newCardInterleaveRatio', '新卡穿插比例', '每复习几张旧卡插入一张新卡；填 0 则新卡排在最后。'),
+        numberField('leechThreshold', '水蛭阈值', '遗忘多少次后第一次提醒换问法。'),
+        numberField('leechStep', '水蛭提醒间隔', '之后每再遗忘多少次提醒一次。'),
       ),
-      group('Markdown headings',
-        aliasField('question', 'Question aliases'),
-        aliasField('hint', 'Hint aliases'),
-        aliasField('keyPoints', 'Key points aliases'),
-        aliasField('answer', 'Answer aliases'),
+      group('Markdown 标题',
+        aliasField('question', '问题的标题别名'),
+        aliasField('hint', '提示的标题别名'),
+        aliasField('keyPoints', '要点的标题别名'),
+        aliasField('answer', '答案的标题别名'),
       ),
-      group('External AI workflow',
-        row('Card authoring specification', 'Copy the Markdown instructions for an external AI assistant.',
-          setting => {
-            setting.addButton(button => button.setButtonText('Copy specification').onClick(async () => {
-              const copied = await copyAiCardSpecToClipboard();
-              new Notice(copied ? 'Card specification copied.' : 'Could not copy the card specification.');
-            }));
-          }),
+      group('外部 AI 制卡',
+        row('制卡规范', '复制给外部 AI 助手的 Markdown 制卡说明。', setting => {
+          setting.addButton(button => button.setButtonText('复制规范').onClick(async () => {
+            const copied = await copyAiCardSpecToClipboard();
+            new Notice(copied ? '已复制制卡规范。' : '复制失败，请重试。');
+          }));
+        }),
       ),
     ];
   }

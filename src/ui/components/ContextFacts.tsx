@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { computeRetrievability, type CardRecord } from '../../core';
+import { computeRetrievability, difficultyBand, type CardRecord } from '../../core';
 import type { WorkspaceProps } from '../host';
+import { formatDifficulty } from '../format';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 
@@ -53,7 +54,7 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
       <dl>
         {fsrs && <>
           <div><dt>稳定度</dt><dd>{Number(fsrs.stability.toPrecision(3))} 天</dd></div>
-          <div><dt>难度</dt><dd>{fsrs.difficulty} / 10</dd></div>
+          <div><dt>难度</dt><dd>{formatDifficulty(difficultyBand(fsrs.difficulty))}</dd></div>
           <div><dt>可提取率</dt><dd>{recall}</dd></div>
           <div><dt>复习 / 遗忘</dt><dd>{fsrs.reps} / {fsrs.lapses}</dd></div>
         </>}

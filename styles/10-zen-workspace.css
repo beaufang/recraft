@@ -447,6 +447,10 @@
   .recraft-root button { transition: none; }
 }
 
+/* The settings slider prints the raw number; the retention reads better with its own percentage. */
+.recraft-percent .slider-value { display: none; }
+.recraft-percent-value { margin-inline-end: 12px; font-weight: 600; }
+
 .recraft-scope { gap: 15px; }
 .recraft-scope h2 { font-size: 1.3em; }
 .recraft-scope .recraft-muted { line-height: 1.6; }

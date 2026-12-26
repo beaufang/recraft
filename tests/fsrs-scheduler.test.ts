@@ -5,6 +5,7 @@ import {
   getStudyDayStart,
   isCardDue,
   isCardOverdue,
+  difficultyBand,
   previewReview,
   splitInterval,
   type FsrsCardState,
@@ -126,5 +127,17 @@ describe('splitInterval', () => {
     expect(splitInterval(from, at(20 * 1440))).toEqual({ amount: 20, unit: 'day' });
     expect(splitInterval(from, at(45 * 1440))).toEqual({ amount: 1.5, unit: 'month' });
     expect(splitInterval(from, at(400 * 1440))).toEqual({ amount: 1.1, unit: 'year' });
+  });
+});
+
+describe('difficultyBand', () => {
+  it('reads the FSRS difficulty in three bands', () => {
+    expect(difficultyBand(1)).toBe('easy');
+    expect(difficultyBand(3.99)).toBe('easy');
+    expect(difficultyBand(4)).toBe('fair');
+    expect(difficultyBand(7)).toBe('fair');
+    expect(difficultyBand(7.01)).toBe('hard');
+    expect(difficultyBand(10)).toBe('hard');
+    expect(difficultyBand(Number.NaN)).toBe('fair');
   });
 });

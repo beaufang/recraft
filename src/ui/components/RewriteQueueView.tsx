@@ -11,8 +11,10 @@ export function RewriteQueueView({ cards, host }: WorkspaceProps) {
     <Topics card={card} />
     <div class="recraft-row">
       <button onClick={() => void host.openCardForEdit(card.path)}>分栏编辑修订</button>
-      <button onClick={() => void host.updateCardStatus(card.path, 'active')}>修订完成 → 恢复复习</button>
-      <button onClick={() => void host.updateCardStatus(card.path, 'graduated')}>归档毕业</button>
+      <button onClick={() => void host.updateCardStatus(card.path, 'active', undefined,
+        { status: card.status, note: card.note ?? '' })}>修订完成 → 恢复复习</button>
+      <button onClick={() => void host.updateCardStatus(card.path, 'graduated', undefined,
+        { status: card.status })}>归档毕业</button>
     </div>
   </article>)}</section>;
 }

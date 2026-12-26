@@ -1,9 +1,10 @@
 import type { App, TFile } from 'obsidian';
-import type { RecraftSettings } from '../core';
+import { containsQuestionBoundary, DEFAULT_HEADING_ALIASES, demoteQuestionHeadings, type RecraftSettings } from '../core';
 import { isExcludedVaultPath, normalizeVaultPath } from './paths';
 
 export interface AtomicCardDraft {
   readonly question: string;
+  readonly questionHeading?: string;
   readonly answer: string;
   readonly hint?: string;
   readonly keyPoints?: readonly string[];
@@ -30,11 +31,18 @@ function strings(value: unknown): string[] {
     .map(item => item.trim()).filter(Boolean);
 }
 
-export function buildAtomicCardMarkdown(draft: AtomicCardDraft): string {
+export function buildAtomicCardMarkdown(
+  draft: AtomicCardDraft, questionHeading = draft.questionHeading, aliases: readonly string[] = [],
+): string {
   const question = draft.question.trim();
   const multiline = /[\r\n]/.test(question);
   const hint = draft.hint?.trim();
   const points = strings(draft.keyPoints);
+  const answer = draft.answer.trim();
+  const heading = questionHeading?.trim() || '问题';
+  const questions = [...DEFAULT_HEADING_ALIASES.question, heading, ...aliases];
+  const explicit = multiline || Boolean(hint) || points.length > 0
+    || [answer, hint, ...points].some(text => text && containsQuestionBoundary(text, questions));
   const created = draft.created?.trim() || new Date().toISOString();
   const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_status: ' + (draft.status ?? 'draft')];
   for (const field of ['categories', 'tags'] as const) {
@@ -44,12 +52,11 @@ export function buildAtomicCardMarkdown(draft: AtomicCardDraft): string {
 
   const blocks = [
     [...yaml, '---'].join('\n'),
-    multiline ? '## 问题\n' + question : '# ' + question,
+    explicit ? '## ' + heading + '\n' + demoteQuestionHeadings(question) + '\n\n---' : '# ' + question,
   ];
   if (hint) blocks.push('## 提示\n' + hint);
   if (points.length) blocks.push('## 要点\n' + points.map(point => '- ' + point).join('\n'));
-  const answer = draft.answer.trim();
-  if (answer) blocks.push(multiline || hint || points.length ? '## 解析\n' + answer : answer);
+  if (answer) blocks.push(explicit || hint || points.length ? '## 解析\n' + answer : answer);
   if (draft.sourceTitle?.trim()) blocks.push('来源：[[' + draft.sourceTitle.trim() + ']]');
   return blocks.join('\n\n') + '\n';
 }
@@ -88,5 +95,7 @@ export async function createAtomicCardFile(
     parent = parent ? parent + '/' + part : part;
     if (!app.vault.getAbstractFileByPath(parent)) await app.vault.createFolder(parent);
   }
-  return app.vault.create(path, buildAtomicCardMarkdown(input));
+  const questions = settings.headingAliases.question;
+  const heading = input.questionHeading || questions[0] || '问题';
+  return app.vault.create(path, buildAtomicCardMarkdown(input, heading, questions));
 }

@@ -69,7 +69,10 @@ describe('mergeSettings', () => {
 });
 
 it('sets and clears the vacation timestamp through the native toggle', async () => {
-  const plugin = { settings: DEFAULT_SETTINGS, saveSettings: vi.fn(async () => {}) } as unknown as RecraftSettingsHost;
+  const plugin = { settings: DEFAULT_SETTINGS, updateSettings: vi.fn(async patch => {
+    plugin.settings = mergeSettings({ ...plugin.settings, ...patch });
+    return true;
+  }) } as unknown as RecraftSettingsHost;
   const tab = new RecraftSettingTab({} as App, plugin);
   const toggle = tab.getSettingDefinitions().flatMap(group => group.items)
     .find(item => item.name === 'Global vacation mode');
@@ -84,5 +87,44 @@ it('sets and clears the vacation timestamp through the native toggle', async () 
   expect(Date.parse(plugin.settings.vacationStartedAt ?? '')).toBeGreaterThan(0);
   await change!(false);
   expect(plugin.settings.vacationStartedAt).toBeNull();
-  expect(plugin.saveSettings).toHaveBeenCalledTimes(2);
+  expect(plugin.updateSettings).toHaveBeenCalledTimes(2);
+});
+
+it('reads reused definitions lazily, debounces input, restores failed edits and flushes on hide', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  try {
+    const updateSettings = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const plugin = { settings: DEFAULT_SETTINGS, updateSettings } as unknown as RecraftSettingsHost;
+    const tab = new RecraftSettingTab({} as App, plugin);
+    const rows = tab.getSettingDefinitions().flatMap(group => group.items);
+    const row = rows.find(item => item.name === 'Default folder for new cards')!;
+    let value = '';
+    let change: (next: string) => void;
+    const control = {
+      setValue(next: string) { value = next; return control; },
+      getValue: () => value,
+      onChange(callback: typeof change) { change = callback; },
+    };
+    const setting = { addText: (fn: (text: typeof control) => void) => fn(control) } as unknown as Setting;
+    row.render(setting);
+    expect(value).toBe('Cards');
+    plugin.settings = { ...plugin.settings, defaultCardFolder: 'New' };
+    row.render(setting);
+    expect(value).toBe('New');
+    for (const next of ['A', 'AB', 'ABC']) change!(value = next);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(updateSettings).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ defaultCardFolder: 'ABC' });
+    expect(value).toBe('New');
+    change!(value = 'Next');
+    tab.hide();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updateSettings).toHaveBeenLastCalledWith({ defaultCardFolder: 'Next' });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

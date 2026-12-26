@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { CardStatus } from '../../core';
 import type { WorkspaceProps } from '../host';
-import { RewriteForm, Sections, Topics, useCardContent } from './CardContent';
+import { markdownProps, RewriteForm, Sections, Topics, useCardContent } from './CardContent';
 import { MarkdownBlock } from './MarkdownBlock';
 
 export function DraftTriageView(props: WorkspaceProps) {
@@ -19,11 +19,13 @@ export function DraftTriageView(props: WorkspaceProps) {
   const change = (status: CardStatus, note?: string) => {
     if (busy) return;
     setBusy(true);
-    void host.updateCardStatus(card.path, status, note).then(ok => {
+    void host.updateCardStatus(card.path, status, note, {
+      status: card.status, ...(status === 'active' ? { note: card.note ?? '' } : {}),
+    }).then(ok => {
       if (ok) setWriting(undefined);
     }).finally(() => setBusy(false));
   };
-  const block = { app, sourcePath: card.path };
+  const block = markdownProps(props, card.path);
   return <section key={card.path} class="recraft-column recraft-triage">
     <div class="recraft-muted">还有 {drafts.length} 张草稿 · {card.title}</div>
     {parsed ? <>
@@ -31,7 +33,7 @@ export function DraftTriageView(props: WorkspaceProps) {
       {parsed.hint && <MarkdownBlock {...block} markdown={'## 提示\n' + parsed.hint} />}
       {!!parsed.keyPoints.length && <MarkdownBlock {...block}
         markdown={'## 要点\n' + parsed.keyPoints.map(point => '- ' + point).join('\n')} />}
-      <Sections app={app} path={card.path} items={parsed.sections} />
+      <Sections app={app} host={host} path={card.path} items={parsed.sections} />
       <Topics card={card} />
     </> : <p>{parsed === null ? '无法读取草稿，请检查原笔记。' : '正在读取…'}</p>}
     <div class="recraft-actions">

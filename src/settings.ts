@@ -5,7 +5,7 @@ import { copyAiCardSpecToClipboard } from './obsidian/ai-spec';
 
 export interface RecraftSettingsHost extends Plugin {
   settings: RecraftSettings;
-  saveSettings(): Promise<void>;
+  updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -152,9 +152,19 @@ export class RecraftSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  private async savePatch(patch: Partial<RecraftSettings>): Promise<void> {
-    this.plugin.settings = mergeSettings({ ...this.plugin.settings, ...patch });
-    await this.plugin.saveSettings();
+  private timer?: number;
+  private readonly pending = new Map<string, () => Promise<void>>();
+  private writes = Promise.resolve();
+
+  private flush(): void {
+    if (this.timer !== undefined) window.clearTimeout(this.timer);
+    this.timer = undefined;
+    for (const save of this.pending.values()) this.writes = this.writes.then(save);
+    this.pending.clear();
+  }
+
+  hide(): void {
+    this.flush();
   }
 
   // Before Obsidian 1.13, render the same groups through the imperative API.
@@ -171,51 +181,65 @@ export class RecraftSettingTab extends PluginSettingTab {
 
   getSettingDefinitions() {
     const { plugin } = this;
-    const { settings } = plugin;
     const row = (name: string, desc: string, render: (setting: Setting) => void) => ({ name, desc, render });
     const group = (heading: string, ...items: ReturnType<typeof row>[]) => ({
       type: 'group' as const, heading, items,
     });
-    const field = (name: string, desc: string, value: string, change: (input: string) => Promise<void>) =>
-      row(name, desc, setting => { setting.addText(text => text.setValue(value).onChange(change)); });
-    const toggle = (name: string, desc: string, value: boolean, change: (input: boolean) => Promise<void>) =>
-      row(name, desc, setting => { setting.addToggle(control => control.setValue(value).onChange(change)); });
+    const field = (name: string, desc: string, value: () => string,
+      patch: (input: string) => Partial<RecraftSettings> | undefined) =>
+      row(name, desc, setting => {
+        setting.addText(text => text.setValue(value()).onChange(input => {
+          this.pending.set(name, async () => {
+            const change = patch(input);
+            if (change && !await plugin.updateSettings(change) && text.getValue() === input) text.setValue(value());
+          });
+          if (this.timer !== undefined) window.clearTimeout(this.timer);
+          this.timer = window.setTimeout(() => this.flush(), 250);
+        }));
+      });
+    const toggle = (name: string, desc: string, value: () => boolean,
+      patch: (input: boolean) => Partial<RecraftSettings>) =>
+      row(name, desc, setting => {
+        setting.addToggle(control => control.setValue(value()).onChange(async input => {
+          if (!await plugin.updateSettings(patch(input)) && control.getValue() === input) control.setValue(value());
+        }));
+      });
     const numberField = (key: NumericKey, name: string, desc: string) =>
-      field(name, desc, String(settings[key]), async input => {
+      field(name, desc, () => String(plugin.settings[key]), input => {
         const value = parseNumber(key, Number(input));
-        if (input.trim() && value !== undefined) await this.savePatch({ [key]: value });
+        return input.trim() && value !== undefined ? { [key]: value } : undefined;
       });
     const stepField = (key: 'learningSteps' | 'relearningSteps', name: string) =>
       field(name, 'Comma-separated intervals in minutes, hours or days, such as 1m, 10m, 1h.',
-        settings[key].join(', '), async input => {
+        () => plugin.settings[key].join(', '), input => {
           const items = strings(input.split(','));
-          if (items.length && items.every(validStep)) await this.savePatch({ [key]: items });
+          return items.length && items.every(validStep) ? { [key]: items } : undefined;
         });
     const aliasField = (key: keyof HeadingAliases, name: string) =>
       field(name, 'Comma-separated headings without the leading hashes.',
-        settings.headingAliases[key].join(', '), input =>
-          this.savePatch({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(',') } }));
+        () => plugin.settings.headingAliases[key].join(', '), input =>
+          ({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(',') } }));
 
     return [
       group('Discovery & privacy',
         field('Excluded folders', 'Comma-separated vault paths to ignore.',
-          settings.excludedFolders.join(', '), input => this.savePatch({ excludedFolders: strings(input.split(',')) })),
+          () => plugin.settings.excludedFolders.join(', '), input => ({ excludedFolders: strings(input.split(',')) })),
         field('Default folder for new cards', 'Destination for cards created from a selection.',
-          settings.defaultCardFolder, input => this.savePatch({ defaultCardFolder: input })),
+          () => plugin.settings.defaultCardFolder, input => ({ defaultCardFolder: input })),
       ),
       group('FSRS-6 scheduling',
         numberField('desiredRetention', 'Global desired retention', 'Target recall probability from 0.70 to 0.97.'),
         numberField('dayRolloverHour', 'Day rollover hour', 'Local hour from 0 to 23 when the study day starts.'),
         toggle('Enable short-term steps', 'Use learning and relearning intervals before regular reviews.',
-          settings.enableShortTerm, value => this.savePatch({ enableShortTerm: value })),
+          () => plugin.settings.enableShortTerm, value => ({ enableShortTerm: value })),
         stepField('learningSteps', 'Learning steps'),
         stepField('relearningSteps', 'Relearning steps'),
         toggle('Enable interval fuzz', 'Vary intervals slightly to spread reviews across days.',
-          settings.enableFuzz, value => this.savePatch({ enableFuzz: value })),
+          () => plugin.settings.enableFuzz, value => ({ enableFuzz: value })),
       ),
       group('Adult rhythm & leeches',
         toggle('Global vacation mode', 'Pause the review queue without changing card history.',
-          settings.vacationMode, value => this.savePatch({
+          () => plugin.settings.vacationMode, value => ({
             vacationMode: value, vacationStartedAt: value ? new Date().toISOString() : null,
           })),
         numberField('dailyRescheduleCap', 'Daily smooth reschedule cap', 'Maximum overdue cards moved to each day.'),

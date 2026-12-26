@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { buildReviewQueue, DEFAULT_SETTINGS, matchesScopeRule } from '../src/core';
-import { extendBudget, sessionPool, sessionProgress } from '../src/ui/session';
+import { extendBudget, makeKeyPointKeys, sessionPool, sessionProgress } from '../src/ui/session';
 import { createScopeId, parseScopeFields } from '../src/ui/scopes';
 import { card, now, review, scope } from './core-fixtures';
 
 const all = { kind: 'all' } as const;
 const due = new Date(now.getTime() + 60_000);
-const step = review({ state: 'learning', due: due.toISOString() });
+const step = review({ state: 'learning', due: due.toISOString(), learningStep: 1 });
 const learner = card('Short', { fsrs: step, tags: ['focus'] });
-const reviewed = new Map([[learner.path, { ...step, learningStep: 1 }]]);
+const reviewed = new Map([[learner.path, step]]);
 
 describe('review session', () => {
-  it('waits for an exact step, preserving the memory-only learning step after reindexing', () => {
+  it('keys checks by text and duplicate occurrence through edits and reordering', () => {
+    const keys = makeKeyPointKeys(['A', 'B', 'A']);
+    const hits = new Set([keys[0], keys[2]]);
+    expect(keys[0]).not.toEqual(keys[2]);
+    expect(makeKeyPointKeys(['B', 'A', 'A']).map(key => hits.has(key))).toEqual([false, true, true]);
+    expect(makeKeyPointKeys(['A', 'B', 'C']).map(key => hits.has(key))).toEqual([true, false, false]);
+  });
+
+  it('waits for an exact step and never resurrects a remotely deleted learning step', () => {
     const cards = [card('New'), learner];
     const pool = sessionPool(cards, DEFAULT_SETTINGS, all, now, reviewed, new Map());
     expect(pool.ready.map(item => item.card.title)).toEqual(['New']);
@@ -19,11 +27,14 @@ describe('review session', () => {
     const later = sessionPool(cards, DEFAULT_SETTINGS, all, due, reviewed, new Map());
     expect(later.waiting).toEqual([]);
     expect(later.ready[0]?.card.fsrs?.learningStep).toBe(1);
-    expect(learner.fsrs?.learningStep).toBeUndefined();
+
+    const stepDeletedRemotely = card('Short', { fsrs: { ...step, learningStep: undefined } });
+    const afterRemoteDelete = sessionPool([stepDeletedRemotely], DEFAULT_SETTINGS, all, due, reviewed, new Map());
+    expect(afterRemoteDelete.ready[0]?.card.fsrs?.learningStep).toBeUndefined();
   });
 
   it('uses the new state after a remote review and never brings a paused step forward', () => {
-    const changed = card('Short', { fsrs: { ...step, lastReview: now.toISOString() } });
+    const changed = card('Short', { fsrs: { ...step, lastReview: now.toISOString(), learningStep: undefined } });
     expect(sessionPool([changed], DEFAULT_SETTINGS, all, due, reviewed, new Map())
       .ready[0]?.card.fsrs?.learningStep).toBeUndefined();
     const paused = { ...DEFAULT_SETTINGS, savedScopes: [scope('s', { tags: ['focus'] }, { paused: true })] };

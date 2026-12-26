@@ -31,6 +31,77 @@ describe('atomic card creation', () => {
     expect(parse(md)).toMatchObject({ question: 'Why?', sections: [{ heading: null, content: 'Because.' }] });
   });
 
+  it.each(['secret A\n\n---\n\nsecret B', '## Question\nNested\n\nSecret'])(
+    'keeps the complete answer behind the explicit question boundary for %s', answer => {
+      const md = buildAtomicCardMarkdown({ ...draft, answer });
+      expect(md).toContain('## 问题\nWhy?\n\n---\n\n## 解析\n');
+      const parsed = parse(md);
+      expect(parsed.question).toBe('Why?');
+      const section = parsed.sections[0]!;
+      expect(section.heading === 'Question' ? '## Question\n' + section.content : section.content).toBe(answer);
+    },
+  );
+
+  it('prevents inline triple-backtick spans, unclosed fences, and alias changes from leaking answers', () => {
+    const inlineTicks = 'Q\n```some inline code```';
+    const inlineMd = buildAtomicCardMarkdown({ ...draft, question: inlineTicks, answer: 'secret answer' });
+    expect(parse(inlineMd)).toMatchObject({
+      question: inlineTicks,
+      sections: [{ heading: '解析', content: 'secret answer' }],
+    });
+
+    const unclosedFence = 'Q\n```ts\nconst x = 1;';
+    const unclosedMd = buildAtomicCardMarkdown({ ...draft, question: unclosedFence, answer: 'secret answer' });
+    const parsedUnclosed = parse(unclosedMd);
+    expect(parsedUnclosed.question).toContain('const x = 1;');
+    expect(parsedUnclosed.question).not.toContain('secret answer');
+    expect(parsedUnclosed.sections).toEqual([{ heading: '解析', content: 'secret answer' }]);
+
+    const withRule = buildAtomicCardMarkdown({ ...draft, answer: '## Prompt\nsecret A\n\n---\n\nsecret B' });
+    const reparsed = parseCardMarkdown(withRule, {
+      fallbackTitle: 'Missing',
+      headingAliases: { ...DEFAULT_SETTINGS.headingAliases, question: ['Prompt'] },
+    });
+    expect(reparsed.question).not.toContain('secret A');
+    expect(reparsed.sections.map(s => s.content).join('\n')).toContain('secret A');
+    expect(reparsed.sections.map(s => s.content).join('\n')).toContain('secret B');
+
+    const withHeadingOnly = buildAtomicCardMarkdown({ ...draft, answer: '## Prompt\nsecret A' });
+    const reparsedHeadingOnly = parseCardMarkdown(withHeadingOnly, {
+      fallbackTitle: 'Missing',
+      headingAliases: { ...DEFAULT_SETTINGS.headingAliases, question: ['Prompt'] },
+    });
+    expect(reparsedHeadingOnly.question).not.toContain('secret A');
+    expect(reparsedHeadingOnly.sections.map(s => s.content).join('\n')).toContain('secret A');
+
+    const withHintAndAnalysis = buildAtomicCardMarkdown({ ...draft, hint: 'think', answer: 'secret A' });
+    const reparsedAnalysisAlias = parseCardMarkdown(withHintAndAnalysis, {
+      fallbackTitle: 'Missing',
+      headingAliases: { ...DEFAULT_SETTINGS.headingAliases, question: ['解析'] },
+    });
+    expect(reparsedAnalysisAlias.question).not.toContain('secret A');
+    expect(reparsedAnalysisAlias.sections.map(s => s.content).join('\n')).toContain('secret A');
+  });
+
+  it('preserves fenced boundaries, demotes real question subheadings and protects hints', () => {
+    const answer = '```md\n---\n## Question\n```';
+    const md = buildAtomicCardMarkdown({ ...draft, answer });
+    expect(md).toContain('# Why?\n\n' + answer);
+    expect(parse(md)).toMatchObject({ question: 'Why?', sections: [{ content: answer }] });
+    const question = 'Why?\n## Part\n' + answer;
+    expect(parse(buildAtomicCardMarkdown({ ...draft, question })).question).toBe('Why?\n### Part\n' + answer);
+    expect(parse(buildAtomicCardMarkdown({ ...draft, hint: 'Hint\n---\nHint 2' })).question).toBe('Why?');
+  });
+
+  it('uses the first configured question alias and detects all active aliases', async () => {
+    const { app, vault } = mockVault();
+    const headingAliases = { ...DEFAULT_SETTINGS.headingAliases, question: ['Ask', 'Prompt'] };
+    await createAtomicCardFile(app, { ...DEFAULT_SETTINGS, headingAliases }, { ...draft, answer: '## Prompt\nSecret' });
+    const md = vault.create.mock.calls[0]![1];
+    expect(md).toContain('## Ask\nWhy?');
+    expect(parseCardMarkdown(md, { fallbackTitle: 'Missing', headingAliases }).question).toBe('Why?');
+  });
+
   it('quotes YAML control characters and separates hints, checklists and sources', () => {
     const md = buildAtomicCardMarkdown({
       ...draft, status: 'active', tags: ['#a: "quote"', 'a\nb'], categories: ['[[Topic]]'],

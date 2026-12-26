@@ -4,10 +4,16 @@ import { mergeReviewLogs, parseReviewLogJsonl, serializeReviewLogEntry, type Rev
 const DEVICE_KEY = 'recraft-device-id';
 
 export function getOrCreateDeviceId(app: App): string {
-  const stored: unknown = requireApiVersion('1.8.7')
-    ? app.loadLocalStorage(DEVICE_KEY)
-    : window.localStorage.getItem(DEVICE_KEY);
-  if (typeof stored === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(stored)) return stored;
+  const valid = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(value);
+  if (requireApiVersion('1.8.7')) {
+    const stored: unknown = app.loadLocalStorage(DEVICE_KEY);
+    if (valid(stored)) return stored;
+  }
+  const legacy = typeof window !== 'undefined' ? window.localStorage.getItem(DEVICE_KEY) : null;
+  if (valid(legacy)) {
+    if (requireApiVersion('1.8.7')) app.saveLocalStorage(DEVICE_KEY, legacy);
+    return legacy;
+  }
 
   const random = typeof crypto !== 'undefined' ? crypto.randomUUID?.() : undefined;
   const id = 'dev-' + (random ?? Array.from({ length: 32 }, () =>

@@ -75,7 +75,7 @@ export const FOCUS_WEIGHT: Readonly<Record<FocusPriority, number>> = {
   high: 1.6, normal: 1, low: 0.65,
 };
 
-function hasFilters(rule: ScopeRule): boolean {
+export function hasFilters(rule: ScopeRule): boolean {
   return !!(rule.links?.length || rule.tags?.length || rule.pathPrefixes?.length
     || Object.keys(rule.properties ?? {}).length);
 }
@@ -127,7 +127,7 @@ export function summarizeTopics(
 ): TopicSummary[] {
   const saved = settings.savedScopes.map(scope => ({
     kind: 'saved' as const, id: scope.id, label: scope.name, paused: scope.paused,
-    priority: scope.priority, desiredRetention: scope.desiredRetention, ...emptyCounts(),
+    priority: scope.priority, desiredRetention: hasFilters(scope.rule) ? scope.desiredRetention : undefined, ...emptyCounts(),
   }));
   // Keep counts for implicit ancestors/basenames, but only display observed topics.
   const discovered = new Map<string, ReturnType<typeof emptyCounts> & {
@@ -135,7 +135,7 @@ export function summarizeTopics(
   }>();
 
   for (const card of cards) {
-    if (card.status !== 'active') continue;
+    if (card.fsrsError || card.status !== 'active') continue;
     const isNew = !card.fsrs || card.fsrs.state === 'new';
     const due = !isNew && isCardDue(card.fsrs, now, settings.dayRolloverHour);
     function count(topic: ReturnType<typeof emptyCounts>): void {

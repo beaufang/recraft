@@ -44,6 +44,16 @@ describe('device-local review logs', () => {
     expect(saveLocalStorage).toHaveBeenCalledExactlyOnceWith('recraft-device-id', id);
   });
 
+  it('migrates the legacy device id once and keeps writing to the same shard', () => {
+    const { store, saveLocalStorage } = host(null);
+    const getItem = vi.fn(() => 'legacy-1');
+    vi.stubGlobal('window', { localStorage: { getItem } });
+    expect(store.getLogFilePath()).toBe(logs + '/legacy-1.jsonl');
+    expect(store.getLogFilePath()).toBe(logs + '/legacy-1.jsonl');
+    expect(saveLocalStorage).toHaveBeenCalledExactlyOnceWith('recraft-device-id', 'legacy-1');
+    expect(getItem).toHaveBeenCalledExactlyOnceWith('recraft-device-id');
+  });
+
   it('uses the configured directory, plugin id and valid existing device id', () => {
     const { app, saveLocalStorage } = host('A_b-1');
     expect(new ReviewLogStore(app, 'test').getLogFilePath()).toBe('.config/plugins/test/logs/A_b-1.jsonl');

@@ -7,6 +7,11 @@ export function isExcludedVaultPath(path: string, excludedFolders: readonly stri
   if (!normalized.toLowerCase().endsWith('.md')) {
     return true;
   }
+  return isExcludedLinkPath(normalized, excludedFolders);
+}
+
+export function isExcludedLinkPath(path: string, excludedFolders: readonly string[]): boolean {
+  const normalized = normalizeVaultPath(path).replace(/^(?:\.{1,2}\/)+/, '');
   if (/\.mdenc$/i.test(normalized)) {
     return true;
   }

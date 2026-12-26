@@ -44,7 +44,7 @@ export function buildReviewQueue(
   for (const card of cards) {
     if (excludePaths?.has(card.path) || !matchesAdHocScope(card, scope, settings.savedScopes)) continue;
     if (card.status === 'paused') pausedCount++;
-    if (card.status !== 'active') continue;
+    if (card.fsrsError || card.status !== 'active') continue;
     const { effectiveRetention, priority, isPausedByScope } = resolveCardPolicy(card, settings, { activeScope: scope });
     if (isPausedByScope) {
       pausedCount++;

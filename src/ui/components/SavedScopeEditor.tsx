@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import type { SavedScope } from '../../core';
+import { hasFilters, type SavedScope } from '../../core';
 import { createScopeId, parseScopeFields, priorities } from '../scopes';
 
 export function SavedScopeEditor({ scope, save, close }: {
@@ -8,6 +8,8 @@ export function SavedScopeEditor({ scope, save, close }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const rule = scope?.rule;
+  const [filtered, setFiltered] = useState(hasFilters(rule ?? {}));
+  const [retention, setRetention] = useState(filtered ? String(scope?.desiredRetention ?? '') : '');
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
     const field = (name: string) => {
@@ -41,7 +43,15 @@ export function SavedScopeEditor({ scope, save, close }: {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
-  return <form class="recraft-column recraft-panel" onSubmit={event => {
+  return <form class="recraft-column recraft-panel" onInput={event => {
+    const data = new FormData(event.currentTarget);
+    const active = ['links', 'tags', 'paths', 'properties'].some(key => {
+      const value = data.get(key);
+      return typeof value === 'string' && /[^\s,，]/.test(value);
+    });
+    setFiltered(active);
+    if (!active) setRetention('');
+  }} onSubmit={event => {
     event.preventDefault();
     submit(event.currentTarget);
   }}>
@@ -57,7 +67,8 @@ export function SavedScopeEditor({ scope, save, close }: {
       {Object.entries(priorities).map(([key, label]) => <option selected={key === (scope?.priority ?? 'normal')} key={key} value={key}>{label}</option>)}
     </select></label>
     <label>目标保持率（可选，0.70–0.97）<input name="retention" type="number" min="0.7" max="0.97"
-      step="any" defaultValue={scope?.desiredRetention} /></label>
+      step="any" value={retention} disabled={!filtered} onInput={event => setRetention(event.currentTarget.value)} /></label>
+    {!filtered && <div class="recraft-muted">至少填写一项筛选条件后，才可单独覆写目标保持率（否则继承全局默认）。</div>}
     <label class="recraft-row"><input type="checkbox" name="paused" defaultChecked={scope?.paused} />暂停范围</label>
     {error && <div role="alert">{error}</div>}
     <div class="recraft-row">

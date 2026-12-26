@@ -4,16 +4,17 @@ import type { WorkspaceProps } from '../host';
 import { priorities } from '../scopes';
 
 export function SmoothReschedulePanel({ cards, settings, host, close }: WorkspaceProps & { close: () => void }) {
-  const [cap, setCap] = useState(String(settings.dailyRescheduleCap));
-  const [busy, setBusy] = useState(false);
+  const [customCap, setCustomCap] = useState<string | null>(null);
+  const cap = customCap ?? String(settings.dailyRescheduleCap);
   const valid = Number.isSafeInteger(Number(cap)) && Number(cap) >= 1;
   const [preview, setPreview] = useState<ReturnType<typeof planSmoothReschedule>>();
+  const busy = preview !== undefined;
   const visible = useMemo(() => preview ?? planSmoothReschedule(cards, settings, new Date(),
     { dailyCap: valid ? Number(cap) : settings.dailyRescheduleCap }), [cards, settings, cap, valid, preview]);
   return <section class="recraft-column recraft-panel">
     <h2>平滑摊薄</h2>
     <label>每日舒适上限<input type="number" min="1" step="1" value={cap} disabled={busy}
-      onInput={event => setCap(event.currentTarget.value)} /></label>
+      onInput={event => setCustomCap(event.currentTarget.value)} /></label>
     <div class="recraft-muted">仅调整逾期卡片的到期日。稳定度 sr_stability 和难度 sr_difficulty 保持不变。</div>
     {valid ? <>
       <strong>将 {visible.totalOverdue} 张分到 {visible.totalDays} 天</strong>
@@ -28,10 +29,9 @@ export function SmoothReschedulePanel({ cards, settings, host, close }: Workspac
       </article>)}</div>
     </> : <p>请输入大于零的整数。</p>}
     <div class="recraft-row recraft-actions">
-      <button class="mod-cta" disabled={busy || !valid || !visible.moves.length} onClick={() => {
+      <button class="mod-cta" disabled={settings.vacationMode || busy || !valid || !visible.moves.length} onClick={() => {
         setPreview(visible);
-        setBusy(true);
-        void host.applySmoothReschedule(visible).then(close).finally(() => setBusy(false));
+        void host.applySmoothReschedule(visible).then(close).finally(() => setPreview(undefined));
       }}>{busy ? '正在调整…' : '确认调整到期日'}</button>
       <button disabled={busy} onClick={close}>取消</button>
     </div>

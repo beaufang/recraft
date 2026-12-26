@@ -22,6 +22,7 @@ describe('smooth reschedule', () => {
       card('today', { fsrs: review({ due: today.toISOString() }) }),
       card('future', { fsrs: review({ due: new Date(2027, 0, 1).toISOString() }) }),
       card('lazy'),
+      card('damaged', { fsrs: review(), fsrsError: 'invalid' }),
       ...(['learning', 'relearning', 'new'] as const).map(state => card(state, { fsrs: review({ state }) })),
     ];
     const original = structuredClone(cards);
@@ -67,7 +68,7 @@ describe('smooth reschedule', () => {
     const options = { scope: { kind: 'tag', tag: 'focus' } } as const;
     expect(planSmoothReschedule([old, shared], settings, now, options).moves.map(m => m.title)).toEqual(['shared']);
     expect(planSmoothReschedule([old, shared], { ...settings, vacationMode: true }, now, options)).toEqual({
-      moves: [], buckets: [], totalDays: 0, dailyCap: 2, totalOverdue: 0,
+      scope: options.scope, moves: [], buckets: [], totalDays: 0, dailyCap: 2, totalOverdue: 0,
     });
   });
 

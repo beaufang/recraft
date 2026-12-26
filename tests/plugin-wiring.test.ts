@@ -1,5 +1,8 @@
 import type { App, Command, PluginManifest, WorkspaceLeaf } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
+import { planSmoothReschedule } from '../src/core';
+import { sessionPool } from '../src/ui/session';
+import { scope } from './core-fixtures';
 import RecraftPlugin from '../src/main';
 import type { RecraftViewHost } from '../src/ui';
 
@@ -8,13 +11,14 @@ vi.mock('obsidian', () => ({
   Plugin: class {
     constructor(public app: App, public manifest: PluginManifest) {}
     loadData = async () => null;
+    saveData = vi.fn(async () => {});
     registerView = vi.fn();
     addRibbonIcon = vi.fn();
     addCommand = vi.fn();
     registerEvent = vi.fn();
     addSettingTab = vi.fn();
   },
-  PluginSettingTab: class {},
+  PluginSettingTab: class {}, MarkdownView: class {}, TFile: class {}, Platform: { isMobile: false },
   Notice: class { constructor(message: string) { notice(message); } },
   requireApiVersion: () => true,
 }));
@@ -22,34 +26,52 @@ vi.mock('../src/ui', () => ({
   RECRAFT_VIEW_TYPE: 'workspace',
   RecraftView: class {
     constructor(public leaf: WorkspaceLeaf, public host: RecraftViewHost) {}
+    renderView = vi.fn();
   },
 }));
 
-async function setup(options: { separateCache?: boolean } = {}) {
+async function setup(options: { separateCache?: boolean; initial?: Record<string, unknown> } = {}) {
   const file = { path: 'Cards/Test.md', basename: 'Test' };
-  const diskFm: Record<string, unknown> = { sr_status: 'active' };
+  const diskFm: Record<string, unknown> = { sr_status: 'active', ...options.initial };
   const cacheFm: Record<string, unknown> = options.separateCache ? { ...diskFm } : diskFm;
   const processFrontMatter = vi.fn(async (_file: unknown, update: (data: typeof diskFm) => void) => update(diskFm));
   const append = vi.fn();
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const on = (name: string, fn: (...args: unknown[]) => void) => listeners.set(name, fn);
+  const emit = (name: string, ...args: unknown[]) => listeners.get(name)!(...args);
+  const leaves: WorkspaceLeaf[] = [];
+  const getMarkdownFiles = vi.fn(() => [file]);
+  const active = vi.fn<() => { file: { path: string } } | null>(() => null);
+  const openFile = vi.fn();
+  const setActiveLeaf = vi.fn();
+  const dest = { path: 'Notes/Public.md', basename: 'Public' };
+  const getFirstLinkpathDest = vi.fn((name: string) =>
+    name === 'Secret' ? { path: 'Private/Secret.md' } : name === 'Public' ? dest : null);
   const app = {
     vault: {
-      configDir: '.config', on: vi.fn(), adapter: { exists: () => true, append },
-      getMarkdownFiles: () => [file], getFileByPath: () => file, read: async () => '# Test',
+      configDir: '.config', on, adapter: { exists: () => true, append },
+      getMarkdownFiles, getFileByPath: (path: string) => path === dest.path ? dest : file, read: async () => '# Test',
     },
     workspace: {
-      on: vi.fn(), onLayoutReady: (ready: () => void) => ready(), getLeavesOfType: () => [],
+      on: vi.fn(), onLayoutReady: (ready: () => void) => ready(), getLeavesOfType: () => leaves, getActiveViewOfType: active,
+      createLeafBySplit: () => ({ openFile }), setActiveLeaf,
       getActiveFile: () => ({ path: 'Private/Secret.md' }),
     },
-    metadataCache: { on: vi.fn(), getFileCache: () => ({ frontmatter: cacheFm }) },
+    metadataCache: { on, getFirstLinkpathDest, getFileCache: (candidate: unknown) => candidate === file ? { frontmatter: cacheFm } : null },
     fileManager: { processFrontMatter }, loadLocalStorage: () => 'device-1',
   } as unknown as App;
   const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
   await plugin.onload();
   const factory = vi.mocked(plugin.registerView).mock.calls[0]![1];
-  const { host } = factory({} as WorkspaceLeaf) as unknown as { host: RecraftViewHost };
+  const leaf = { parent: {} } as WorkspaceLeaf;
+  const view = factory(leaf);
+  Object.assign(leaf, { view });
+  leaves.push(leaf);
+  const { host, renderView } = view as unknown as { host: RecraftViewHost; renderView: () => void };
   const commands = vi.mocked(plugin.addCommand).mock.calls.map(([command]) => command);
   const input = { cardPath: file.path, grade: 3 as const, previous: null, effectiveRetention: 0.9, durationMs: 500 };
-  return { commands, processFrontMatter, append, input, host, fm: diskFm, diskFm, cacheFm };
+  return { commands, processFrontMatter, append, input, host, diskFm, cacheFm, active, file, plugin,
+    getMarkdownFiles, emit, renderView, openFile, setActiveLeaf, getFirstLinkpathDest, leaf, dest };
 }
 
 describe('plugin host', () => {
@@ -92,12 +114,282 @@ describe('plugin host', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
-  it('rejects enrollment and reading of a private note', async () => {
-    const { host, commands, processFrontMatter } = await setup();
-    const enroll = commands.find((item: Command) => item.id === 'enroll-current-note');
-    expect(enroll?.checkCallback?.(false)).toBe(true);
-    expect(notice).toHaveBeenCalledWith(expect.stringContaining('排除目录'));
+  it('graduates after Good in a new session using only the persisted learning step', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, diskFm, input } = await setup();
+      const first = await host.submitReview(input);
+      expect(first?.intervalLabel).toBe('10m');
+      expect(diskFm).toMatchObject({ sr_state: 'learning', sr_learning_step: 1, sr_reps: 1 });
+      const fresh = await setup({ initial: diskFm });
+      const pool = () => sessionPool(fresh.host.getCards(), fresh.host.getSettings(), { kind: 'all' },
+        new Date(), new Map(), new Map());
+      expect(pool().ready).toEqual([]);
+      vi.setSystemTime(new Date(first!.nextState.due));
+      const previous = pool().ready[0]!.card.fsrs;
+      expect(previous?.learningStep).toBe(1);
+      await fresh.host.submitReview({ ...input, previous });
+      expect(fresh.diskFm).toMatchObject({ sr_state: 'review', sr_reps: 2 });
+      expect(fresh.diskFm).not.toHaveProperty('sr_learning_step');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes a stale rewrite queue without deleting the remote note', async () => {
+    const { host, diskFm, input } = await setup({ initial: { sr_status: 'rewrite', sr_note: 'old' } });
+    const stale = host.getCards()[0]!;
+    diskFm.sr_note = 'remote';
+    expect(await host.updateCardStatus(input.cardPath, 'active', undefined, { status: stale.status, note: stale.note }))
+      .toBe(false);
+    expect(diskFm).toEqual({ sr_status: 'rewrite', sr_note: 'remote' });
+    expect(host.getCards()[0]?.note).toBe('remote');
+    expect(notice).toHaveBeenCalledWith('卡片状态或批注已在别处更新，已刷新。');
+  });
+
+  it('serializes settings patches, rolls back failure and only scans when exclusions change', async () => {
+    const { plugin, host, getMarkdownFiles } = await setup();
+    const original = host.getSettings();
+    vi.mocked(plugin.saveData).mockRejectedValueOnce(new Error('read-only'));
+    expect(await plugin.updateSettings({ excludedFolders: [] })).toBe(false);
+    expect(host.getSettings()).toBe(original);
+    expect(notice).toHaveBeenCalledWith('设置未保存，请重试。');
+    await Promise.all([host.updateSettings({ enableFuzz: false }), plugin.updateSettings({ defaultCardFolder: 'New' })]);
+    expect(host.getSettings()).toMatchObject({ enableFuzz: false, defaultCardFolder: 'New' });
+    expect(getMarkdownFiles).toHaveBeenCalledTimes(1);
+    await plugin.updateSettings({ excludedFolders: ['Cards'] });
+    expect(getMarkdownFiles).toHaveBeenCalledTimes(2);
+    expect(host.getCards()).toEqual([]);
+  });
+
+  it('rechecks vacation, active scope pauses and overdue eligibility before applying a preview', async () => {
+    const initial = { sr_due: '2025-01-02T00:00:00Z', sr_state: 'review', sr_stability: 5, sr_difficulty: 4,
+      sr_last_review: '2025-01-01T00:00:00Z', sr_reps: 2, sr_lapses: 0 };
+    const { host, diskFm, processFrontMatter } = await setup({ initial });
+    const saved = scope('work', { pathPrefixes: ['Cards'] });
+    await host.updateSettings({ savedScopes: [saved] });
+    const plan = planSmoothReschedule(host.getCards(), host.getSettings(), new Date(),
+      { scope: { kind: 'saved', scopeId: 'work' } });
+    expect(plan.moves).toHaveLength(1);
+    await host.updateSettings({ vacationMode: true });
+    expect(await host.applySmoothReschedule(plan)).toBe(0);
+    await host.updateSettings({ vacationMode: false, savedScopes: [{ ...saved, paused: true }] });
+    expect(await host.applySmoothReschedule(plan)).toBe(0);
+    await host.updateSettings({ savedScopes: [saved] });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2025-01-01T01:00:00Z'));
+      expect(await host.applySmoothReschedule(plan)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(processFrontMatter).not.toHaveBeenCalled();
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+    expect(await host.applySmoothReschedule(plan)).toBe(1);
+    expect(diskFm.sr_due).toBe(plan.moves[0]!.nextDue);
+  });
+
+  it('aborts smooth reschedule if vacation mode turns on while processFrontMatter is awaiting', async () => {
+    const initial = { sr_due: '2025-01-02T00:00:00Z', sr_state: 'review', sr_stability: 5, sr_difficulty: 4,
+      sr_last_review: '2025-01-01T00:00:00Z', sr_reps: 2, sr_lapses: 0 };
+    const { host, diskFm, processFrontMatter } = await setup({ initial });
+    const plan = planSmoothReschedule(host.getCards(), host.getSettings(), new Date());
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    processFrontMatter.mockImplementationOnce(async (_file: unknown, update: (data: typeof diskFm) => void) => {
+      await gate;
+      update(diskFm);
+    });
+    const run = host.applySmoothReschedule(plan);
+    await host.updateSettings({ vacationMode: true });
+    release();
+    expect(await run).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+  });
+
+  it('aborts smooth reschedule if scope property changes on disk or folder becomes excluded mid-flight', async () => {
+    const initial = {
+      sr_due: '2025-01-02T00:00:00Z', sr_state: 'review', sr_stability: 5, sr_difficulty: 4,
+      sr_last_review: '2025-01-01T00:00:00Z', sr_reps: 2, sr_lapses: 0, project: 'Alpha',
+    };
+    const { host, diskFm, processFrontMatter } = await setup({ initial });
+    const alphaScope = scope('alpha', { properties: { project: 'Alpha' } });
+    await host.updateSettings({ savedScopes: [alphaScope] });
+    const plan = planSmoothReschedule(host.getCards(), host.getSettings(), new Date(),
+      { scope: { kind: 'saved', scopeId: 'alpha' } });
+    expect(plan.moves).toHaveLength(1);
+
+    // Case 1: on-disk property mutates from Alpha to Beta before callback runs.
+    let release1!: () => void;
+    const gate1 = new Promise<void>(resolve => { release1 = resolve; });
+    processFrontMatter.mockImplementationOnce(async (_file: unknown, update: (data: typeof diskFm) => void) => {
+      await gate1;
+      update(diskFm);
+    });
+    const run1 = host.applySmoothReschedule(plan);
+    diskFm.project = 'Beta';
+    release1();
+    expect(await run1).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+
+    // Case 2: card folder gets added to excludedFolders while awaiting processFrontMatter.
+    diskFm.project = 'Alpha';
+    let release2!: () => void;
+    const gate2 = new Promise<void>(resolve => { release2 = resolve; });
+    processFrontMatter.mockImplementationOnce(async (_file: unknown, update: (data: typeof diskFm) => void) => {
+      await gate2;
+      update(diskFm);
+    });
+    const run2 = host.applySmoothReschedule(plan);
+    await host.updateSettings({ excludedFolders: ['Private', 'Templates', 'Cards'] });
+    release2();
+    expect(await run2).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+    expect(host.getCards()).toEqual([]);
+  });
+
+  it('reads live body tags/links during smooth reschedule and preserves renamed card path consistency', async () => {
+    const initial = {
+      sr_due: '2025-01-02T00:00:00Z', sr_state: 'review', sr_stability: 5, sr_difficulty: 4,
+      sr_last_review: '2025-01-01T00:00:00Z', sr_reps: 2, sr_lapses: 0,
+    };
+    let liveBody = '---\nsr_status: active\n---\n# Test\n#alpha [[Alpha]]';
+    const file = { path: 'Cards/Test.md', basename: 'Test' };
+    const diskFm: Record<string, unknown> = { sr_status: 'active', ...initial };
+    const processFrontMatter = vi.fn(async (_file: unknown, update: (data: typeof diskFm) => void) => update(diskFm));
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const on = (name: string, fn: (...args: unknown[]) => void) => listeners.set(name, fn);
+    const app = {
+      vault: {
+        configDir: '.config', on, adapter: { exists: () => true, append: vi.fn() },
+        getMarkdownFiles: () => [file], getFileByPath: () => file, read: async () => liveBody,
+      },
+      workspace: {
+        on: vi.fn(), onLayoutReady: (ready: () => void) => ready(), getLeavesOfType: () => [],
+        getActiveViewOfType: () => null, getActiveFile: () => null,
+      },
+      metadataCache: {
+        on, getFirstLinkpathDest: () => null,
+        getFileCache: () => ({ frontmatter: diskFm, tags: [{ tag: '#alpha' }], links: [{ link: 'Alpha' }] }),
+      },
+      fileManager: { processFrontMatter }, loadLocalStorage: () => 'device-1',
+    } as unknown as App;
+    const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
+    await plugin.onload();
+    const factory = vi.mocked(plugin.registerView).mock.calls[0]![1];
+    const { host } = factory({ parent: {} } as WorkspaceLeaf) as unknown as { host: RecraftViewHost };
+    const tagScope = scope('tag-alpha', { tags: ['alpha'] });
+    const linkScope = scope('link-alpha', { links: ['Alpha'] });
+    await host.updateSettings({ savedScopes: [tagScope, linkScope] });
+
+    const tagPlan = planSmoothReschedule(host.getCards(), host.getSettings(), new Date(),
+      { scope: { kind: 'saved', scopeId: 'tag-alpha' } });
+    const linkPlan = planSmoothReschedule(host.getCards(), host.getSettings(), new Date(),
+      { scope: { kind: 'saved', scopeId: 'link-alpha' } });
+    expect(tagPlan.moves).toHaveLength(1);
+    expect(linkPlan.moves).toHaveLength(1);
+
+    // Body loses #alpha and [[Alpha]] while MetadataCache still lags with old tags/links.
+    liveBody = '---\nsr_status: active\n---\n# Test\nClean body';
+    expect(await host.applySmoothReschedule(tagPlan)).toBe(0);
+    expect(await host.applySmoothReschedule(linkPlan)).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+
+    // Multi-backtick and multiline inline code spans must not count as real body tags or links.
+    liveBody = '---\nsr_status: active\n---\n# Test\nExample: ``a ` #alpha\n[[Alpha]] b``';
+    expect(await host.applySmoothReschedule(tagPlan)).toBe(0);
+    expect(await host.applySmoothReschedule(linkPlan)).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+
+    // Body modification occurring after vault.read() but before processFrontMatter callback aborts the write.
+    liveBody = '---\nsr_status: active\n---\n# Test\n#alpha [[Alpha]]';
+    let releaseModify!: () => void;
+    const gateModify = new Promise<void>(resolve => { releaseModify = resolve; });
+    processFrontMatter.mockImplementationOnce(async (_file: unknown, update: (data: typeof diskFm) => void) => {
+      await gateModify;
+      update(diskFm);
+    });
+    const runModifyRace = host.applySmoothReschedule(tagPlan);
+    await Promise.resolve();
+    liveBody = '---\nsr_status: active\n---\n# Test\nRemoved';
+    listeners.get('modify')?.(file);
+    releaseModify();
+    expect(await runModifyRace).toBe(0);
+    expect(diskFm.sr_due).toBe(initial.sr_due);
+
+    // Rename occurring after callback executes but before processFrontMatter promise resolves.
+    liveBody = '---\nsr_status: active\n---\n# Test\n#alpha [[Alpha]]';
+    let releaseRename!: () => void;
+    const gateRename = new Promise<void>(resolve => { releaseRename = resolve; });
+    processFrontMatter.mockImplementationOnce(async (_file: unknown, update: (data: typeof diskFm) => void) => {
+      update(diskFm);
+      await gateRename;
+    });
+    const runRename = host.applySmoothReschedule(tagPlan);
+    await Promise.resolve();
+    const oldPath = file.path;
+    file.path = 'Cards/New.md';
+    file.basename = 'New';
+    // Emulate Obsidian TFile rename event updating cardMap.
+    const renameHandler = listeners.get('rename');
+    Object.setPrototypeOf(file, (await import('obsidian')).TFile.prototype);
+    renameHandler?.(file, oldPath);
+    releaseRename();
+    expect(await runRename).toBe(1);
+    expect(host.getCards()).toHaveLength(1);
+    expect(host.getCards()[0]?.path).toBe('Cards/New.md');
+    expect(host.getCards()[0]?.title).toBe('New');
+  });
+
+  it('refreshes context separately on resolve, deletion or rename of a non-card', async () => {
+    const { host, emit, renderView, file } = await setup();
+    const other = { path: 'Other.md' };
+    emit('changed', other);
+    emit('resolve', other);
+    expect(host.getContextRevision()).toBe(1);
+    expect(renderView).toHaveBeenCalledTimes(1);
+    emit('delete', other);
+    emit('rename', other, 'Old.md');
+    expect(host.getContextRevision()).toBe(3);
+    expect(renderView).toHaveBeenCalledTimes(3);
+    expect(host.getContentRevision()).toBe(0);
+    emit('changed', file);
+    expect(host.getContentRevision()).toBe(1);
+  });
+
+  it('blocks raw and resolved private links and routes safe subpaths through the companion leaf', async () => {
+    const { host, file, openFile, getFirstLinkpathDest, dest, leaf, setActiveLeaf } = await setup();
+    notice.mockClear();
+    for (const href of ['Private/Secret#title', 'Lock.mdenc#^block', 'Secret']) {
+      await host.openInternalLink(href, file.path);
+    }
+    expect(notice).toHaveBeenCalledTimes(3);
+    expect(notice).toHaveBeenCalledWith('目标笔记位于排除目录，已阻止打开。');
+    await host.openInternalLink('Missing', file.path);
+    expect(openFile).not.toHaveBeenCalled();
+    await host.openInternalLink('Public#^paragraph', file.path);
+    expect(getFirstLinkpathDest).toHaveBeenCalledWith('Public', file.path);
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(dest, { active: false, eState: { subpath: '#^paragraph' } });
+    expect(setActiveLeaf).toHaveBeenCalledWith(leaf, { focus: true });
+    await host.openInternalLink('Public#Heading|Alias', file.path);
+    expect(openFile).toHaveBeenLastCalledWith(dest, { active: false, eState: { subpath: '#Heading' } });
+  });
+
+  it('requires Markdown focus and rejects private notes and rewrite enrollment', async () => {
+    const { host, commands, processFrontMatter, active, diskFm, file } = await setup();
+    const enroll = commands.find((item: Command) => item.id === 'enroll-current-note')!.checkCallback!;
+    expect(enroll(true)).toBe(false);
+    expect(enroll(false)).toBe(false);
+    active.mockReturnValue({ file: { path: 'Private/Secret.md' } });
+    expect(enroll(true)).toBe(false);
+    expect(enroll(false)).toBe(false);
+    expect(await host.updateCardStatus('Private/Secret.md', 'active')).toBe(false);
     expect(await host.readCardMarkdown('Private/Secret.md')).toBeNull();
+    active.mockReturnValue({ file });
+    Object.assign(diskFm, { sr_status: 'rewrite', sr_note: 'keep' });
+    expect(enroll(false)).toBe(true);
+    expect(notice).toHaveBeenCalledWith('该卡片处于待修订状态，请在待修订队列中完成修订恢复。');
+    expect(diskFm.sr_note).toBe('keep');
     expect(processFrontMatter).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,16 @@
 import {
-  buildReviewQueue, matchesAdHocScope, resolveCardPolicy, type AdHocScope,
+  buildReviewQueue, isSameFsrsState, matchesAdHocScope, resolveCardPolicy, type AdHocScope,
   type CardRecord, type FsrsCardState, type RecraftSettings, type SessionBudget,
 } from '../core';
+
+export function makeKeyPointKeys(points: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  return points.map(point => {
+    const occurrence = counts.get(point) ?? 0;
+    counts.set(point, occurrence + 1);
+    return point + '\0' + occurrence;
+  });
+}
 
 export function sessionPool(
   cards: readonly CardRecord[], settings: RecraftSettings, scope: AdHocScope, now: Date,
@@ -10,17 +19,15 @@ export function sessionPool(
   const waiting: CardRecord[] = [];
   const available: CardRecord[] = [];
   for (const record of cards) {
-    if (record.status !== 'active') continue;
+    if (record.fsrsError || record.status !== 'active') continue;
     const local = reviewed.get(record.path);
-    // The learning step is session-only. A later synced review supersedes it.
-    const sameReview = local && record.fsrs?.lastReview === local.lastReview && record.fsrs.due === local.due;
-    if (sameReview && local.state === 'review') continue;
-    const card = sameReview ? { ...record, fsrs: local } : record;
-    if ((card.fsrs?.state === 'learning' || card.fsrs?.state === 'relearning')
-      && Date.parse(card.fsrs.due) > now.getTime()) {
-      if (matchesAdHocScope(card, scope, settings.savedScopes)
-        && !resolveCardPolicy(card, settings, { activeScope: scope }).isPausedByScope) waiting.push(card);
-    } else available.push(card);
+    // Keep a card graduated in this session out until a newer synced review supersedes it.
+    if (local && local.state === 'review' && isSameFsrsState(record.fsrs, local)) continue;
+    if ((record.fsrs?.state === 'learning' || record.fsrs?.state === 'relearning')
+      && Date.parse(record.fsrs.due) > now.getTime()) {
+      if (matchesAdHocScope(record, scope, settings.savedScopes)
+        && !resolveCardPolicy(record, settings, { activeScope: scope }).isPausedByScope) waiting.push(record);
+    } else available.push(record);
   }
   // Preserve interleaving across ratings, while prioritizing newly due steps.
   const ready = buildReviewQueue(available, settings, now, { scope }).items.slice();

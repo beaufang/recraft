@@ -12,14 +12,16 @@ interface Props extends WorkspaceProps {
 
 export function ReviewSessionView(props: Props) {
   const { cards, settings, host, home, options } = props;
-  const { scope, label } = options;
+  const { scope } = options;
   const [start] = useState(() => new Date());
   const [now, setNow] = useState(start);
   const [queueTime, setQueueTime] = useState(start);
   const [budget, setBudget] = useState(options.budget);
   const [done, setDone] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const [ended, setEnded] = useState(false);
   const [leech, setLeech] = useState<CardRecord>();
+  const [manualEarlyPath, setManualEarlyPath] = useState<string | null>(null);
   const [current, setCurrent] = useState<CardRecord>();
   const [busy, setBusy] = useState(false);
   const [writingPath, setWritingPath] = useState<string>();
@@ -35,19 +37,24 @@ export function ReviewSessionView(props: Props) {
   const pending = pool.waiting[0];
   const wakeAt = pending?.fsrs ? Date.parse(pending.fsrs.due) : Infinity;
   const selected = pool.ready.find(item => item.card.path === current?.path)?.card
-    ?? pool.waiting.find(item => item.path === current?.path);
-  const card = busy ? current : selected ?? next;
+    ?? (current && manualEarlyPath === current.path ? pool.waiting.find(item => item.path === current.path) : undefined);
+  const liveCurrent = current ? cards.find(item => item.path === current.path) : undefined;
+  const corrupted = !busy && liveCurrent?.fsrsError ? liveCurrent : undefined;
+  const card = busy ? current : corrupted ? undefined : selected ?? next;
   const writing = !!card && writingPath === card.path;
   // Let an in-flight rating or dictated note finish when the time budget expires.
-  const complete = ended || (reached && !busy && !writing) || (!card && !pending);
-  const active = !leech && !complete && !!card;
+  const complete = ended || (reached && !busy && !writing) || (!corrupted && !card && !pending);
+  const active = !leech && !corrupted && !complete && !!card;
   const progress = sessionProgress(budget, done, remaining, now.getTime() - start.getTime());
 
   useLayoutEffect(() => {
-    if (!busy && current !== card) setCurrent(card);
-  }, [busy, current, card]);
+    if (!busy && !corrupted && current !== card) {
+      if (current?.path !== card?.path) setManualEarlyPath(null);
+      setCurrent(card);
+    }
+  }, [busy, corrupted, current, card]);
   useEffect(() => {
-    if (complete || leech || (budget.kind !== 'minutes' && (card || !pending))) return;
+    if (complete || leech || corrupted || (budget.kind !== 'minutes' && (card || !pending))) return;
     const timer = new Component();
     timer.load();
     timer.registerInterval(window.setInterval(() => {
@@ -56,7 +63,7 @@ export function ReviewSessionView(props: Props) {
       if (tick.getTime() >= wakeAt) setQueueTime(tick);
     }, 1000));
     return () => timer.unload();
-  }, [complete, leech, budget, !!card, wakeAt]);
+  }, [complete, leech, !!corrupted, budget, !!card, wakeAt]);
 
   function advance(previous: CardRecord, result?: ReviewOutcome) {
     if (result) {
@@ -66,6 +73,7 @@ export function ReviewSessionView(props: Props) {
       if (result.isLeech || (result.grade === 1 && misses === 2)) setLeech(previous);
     }
     setWritingPath(undefined);
+    setManualEarlyPath(null);
     setCurrent(undefined);
     setDone(value => value + 1);
     const updated = new Date();
@@ -75,18 +83,38 @@ export function ReviewSessionView(props: Props) {
 
   return <main class="recraft-session">
     <progress aria-label="会期进度" class="recraft-progress" max={1} value={complete ? 1 : progress} />
-    {active && card ? <ReviewCard key={done + ':' + card.path} {...props} card={card}
-      counter={label + ' · ' + done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张')}
+    {active && card ? <ReviewCard key={done + ':' + refresh + ':' + card.path} {...props} card={card}
+      refresh={() => {
+        setWritingPath(undefined);
+        setManualEarlyPath(null);
+        setCurrent(undefined);
+        setRefresh(value => value + 1);
+        setQueueTime(new Date());
+      }}
+      counter={done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张')}
       writing={writing} setWriting={open => setWritingPath(open ? card.path : undefined)}
       advance={advance} busy={busy} setBusy={setBusy} /> :
       <section class="recraft-empty">
-        {leech ? <>
+        {corrupted ? <>
+          <h2>当前卡片的调度信息已损坏</h2>
+          <p>{corrupted.title}</p>
+          <p class="recraft-muted">已暂停评分并保留原始数据，请打开原笔记修复 Frontmatter。</p>
+          <div class="recraft-row">
+            <button class="mod-cta" onClick={() => void host.openCardForEdit(corrupted.path)}>打开修复</button>
+            <button onClick={() => {
+              setWritingPath(undefined);
+              setManualEarlyPath(null);
+              setCurrent(undefined);
+              setQueueTime(new Date());
+            }}>继续下一张</button>
+          </div>
+        </> : leech ? <>
           <h2>这张卡可能需要换个问法</h2>
           <p>{leech.title}</p>
           <div class="recraft-row">
             <button disabled={busy} onClick={() => {
               setBusy(true);
-              void host.updateCardStatus(leech.path, 'rewrite').then(ok => {
+              void host.updateCardStatus(leech.path, 'rewrite', undefined, { status: leech.status }).then(ok => {
                 if (ok) setLeech(undefined);
               }).finally(() => setBusy(false));
             }}>转入待修订</button>
@@ -107,7 +135,10 @@ export function ReviewSessionView(props: Props) {
           <h2>还有 {pool.waiting.length} 张稍后巩固</h2>
           <p>下一张将在 {new Date(pending.fsrs!.due).toLocaleTimeString()} 到期。</p>
           <div class="recraft-row">
-            <button class="mod-cta" onClick={() => setCurrent(pending)}>提前巩固</button>
+            <button class="mod-cta" onClick={() => {
+              setManualEarlyPath(pending.path);
+              setCurrent(pending);
+            }}>提前巩固</button>
             <button onClick={() => setEnded(true)}>结束本轮</button>
           </div>
         </>}

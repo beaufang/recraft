@@ -1,6 +1,6 @@
 import { TFile, type App } from 'obsidian';
 import type { ContextLink, RecraftSettings } from '../core';
-import { extractOutgoingLinks } from './indexer';
+import { extractOutgoingLinks, resolveInternalLink } from './indexer';
 import { isExcludedVaultPath } from './paths';
 
 export function resolveCardContextLinks(
@@ -18,7 +18,7 @@ export function resolveCardContextLinks(
   }
 
   for (const target of extractOutgoingLinks(metadataCache.getFileCache(file))) {
-    add(metadataCache.getFirstLinkpathDest(target, file.path), 'outgoing');
+    add(resolveInternalLink(app, target, file.path, excludedFolders) ?? null, 'outgoing');
   }
   for (const [path, targets] of Object.entries(metadataCache.resolvedLinks)) {
     if (!targets[file.path] || links.has(path) || isExcludedVaultPath(path, excludedFolders)) continue;

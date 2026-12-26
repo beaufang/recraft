@@ -49,6 +49,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, drafts
   const [budget, setBudget] = useState<SessionBudget>(budgets[2]![1]);
   const [deleting, setDeleting] = useState<string>();
   const now = new Date();
+  const damaged = cards.filter(card => card.fsrsError);
   const vacation = settings.vacationMode;
   const queue = buildReviewQueue(cards, { ...settings, vacationMode: false }, now);
   const topics = summarizeTopics(cards, settings, now);
@@ -74,6 +75,13 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, drafts
       假期中，复习已暂停。卡片历史保持不变。
       <button onClick={toggleVacation}>恢复复习</button>
     </div>}
+    {!!damaged.length && <section class="recraft-note">
+      以下卡片的调度信息需要修复，已暂时移出复习队列。
+      {damaged.map(card => <div key={card.path} class="recraft-row recraft-between">
+        <span>{card.path}</span>
+        <button onClick={() => void host.openCardForEdit(card.path)}>打开修复</button>
+      </div>)}
+    </section>}
     <dl class="recraft-metrics">{metrics.map(([name, count]) =>
       <div key={name}><dt>{name}</dt><dd>{count}</dd></div>)}</dl>
     <section class="recraft-launch">
@@ -99,7 +107,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, drafts
         return <article key={scope.id} class="recraft-item">
           <div class="recraft-row"><strong>{scope.name}</strong>
             <span class="recraft-pill">{priorities[scope.priority]}</span>
-            {scope.desiredRetention && <span>目标 {Number((scope.desiredRetention * 100).toFixed(2))}%</span>}
+            {topic?.desiredRetention && <span>目标 {Number((topic.desiredRetention * 100).toFixed(2))}%</span>}
             {scope.paused && '已暂停'}
           </div>
           {topic && <div class="recraft-muted">到期 {topic.dueCount} · 新卡 {topic.newCount} · 在池 {topic.activeCount}</div>}

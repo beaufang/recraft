@@ -35,6 +35,31 @@
   font-size: inherit;
 }
 
+.recraft-more {
+  position: relative;
+}
+
+.recraft-more summary {
+  cursor: pointer;
+  padding: 8px;
+}
+
+.recraft-more > div {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 2;
+  min-width: 8rem;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--rc-border);
+  border-radius: var(--rc-radius);
+  background: var(--rc-bg);
+}
+
+.recraft-more button {
+  justify-content: flex-start;
+}
+
 .recraft-root button kbd {
   border: 0;
   box-shadow: none;
@@ -169,8 +194,7 @@
   }
 
   .recraft-topbar > div {
-    width: 100%;
-    justify-content: flex-end;
+    gap: 4px;
   }
 
   .recraft-topbar .recraft-desktop,

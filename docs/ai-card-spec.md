@@ -7,7 +7,7 @@ Recraft 不内置 AI 功能，但专门为外部 AI（Claude、ChatGPT、本地 
 只要满足以下两点，任意 `.md` 文件放入库中（非排除目录）即可被 Recraft 自动识别：
 
 1. YAML Frontmatter 中包含 **`sr_status: draft`**（推荐：批量生成先入审阅队列）或 **`sr_status: active`**（直接入池）。
-2. **严禁伪造任何 FSRS 算法字段**（不要写 `sr_due`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`）；插件会在首次真实复习时自动初始化。
+2. **严禁伪造任何 FSRS 算法字段**（不要写 `sr_due`、`sr_state`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`、`sr_learning_step`）；插件会在首次真实复习时自动初始化。
 
 ## 2. 推荐 Markdown 结构
 
@@ -69,6 +69,8 @@ if (silenceMs >= 500) {
 ## 解析
 声学 VAD 只能感知音量有无，无法感知语义完整度，需要引入语义 Turn Detection。
 ```
+
+若提示或答案中含有围栏代码块外的 `---` 或 `## Question` 等题面标题，请把题面放在首个 `## 问题` 下，答案放在 `## 解析` 下。题面内的小标题使用三级标题。
 
 ## 3. 制卡质量准则（可直接附入 Prompt）
 

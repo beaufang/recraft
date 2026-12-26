@@ -1,12 +1,13 @@
 import { Component, ItemView } from 'obsidian';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  computeRetrievability, previewReview, resolveCardPolicy, type CardRecord, type CardStatus,
-  type ReviewGrade, type ReviewOutcome,
+  computeRetrievability, isSameFsrsState, previewReview, resolveCardPolicy, type CardRecord,
+  type CardStatus, type ReviewGrade, type ReviewOutcome,
 } from '../../core';
+import { makeKeyPointKeys } from '../session';
 import type { WorkspaceProps } from '../host';
 import { MarkdownBlock } from './MarkdownBlock';
-import { RewriteForm, Sections, useCardContent } from './CardContent';
+import { markdownProps, RewriteForm, Sections, useCardContent } from './CardContent';
 
 interface Props extends WorkspaceProps {
   card: CardRecord;
@@ -17,6 +18,7 @@ interface Props extends WorkspaceProps {
   setBusy: (value: boolean) => void;
   advance: (card: CardRecord, result?: ReviewOutcome) => void;
   home: () => void;
+  refresh: () => void;
 }
 
 const grades = [1, 2, 3, 4] as const;
@@ -55,22 +57,31 @@ function useShortcuts({ app, host }: WorkspaceProps, handle: (key: string) => bo
 
 export function ReviewCard(props: Props) {
   const { app, host, card, counter, settings, home, busy, setBusy, advance } = props;
-  const { path, fsrs } = card;
+  const { path } = card;
+  const [presentedFsrs] = useState(() => card.fsrs);
+  const externallyUpdated = card.status !== 'active' || !isSameFsrsState(card.fsrs, presentedFsrs);
   const [started] = useState(Date.now);
   const [hint, setHint] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [visible, setVisible] = useState(0);
-  const [hits, setHits] = useState<Set<number>>(() => new Set());
+  const [hits, setHits] = useState<Set<string>>(() => new Set());
   const { writing, setWriting } = props;
   const lock = useRef(false);
   const parsed = useCardContent(props, card);
   const points = parsed?.keyPoints ?? [];
+  const pointKeys = makeKeyPointKeys(points);
   const sections = parsed?.sections ?? [];
   const { effectiveRetention } = resolveCardPolicy(card, settings);
-  const preview = useMemo(() => revealed
-    ? previewReview(fsrs, path, new Date(), { ...settings, desiredRetention: effectiveRetention }) : null,
-  [revealed, fsrs, path, settings, effectiveRetention]);
-  const block = { app, sourcePath: path };
+  const preview = useMemo(() => {
+    if (!revealed || card.fsrsError) return null;
+    try {
+      return previewReview(presentedFsrs, path, new Date(), { ...settings, desiredRetention: effectiveRetention });
+    } catch {
+      return null;
+    }
+  }, [revealed, card.fsrsError, presentedFsrs, path, settings, effectiveRetention]);
+  const canRate = !!preview && !!parsed && !externallyUpdated && !writing && !busy;
+  const block = markdownProps(props, path);
 
   function reveal() {
     if (!parsed) return;
@@ -93,12 +104,15 @@ export function ReviewCard(props: Props) {
     }
   }
   function change(status: CardStatus, note?: string) {
-    void commit(() => host.updateCardStatus(path, status, note));
+    void commit(() => host.updateCardStatus(path, status, note, {
+      status: card.status, ...(status === 'active' ? { note: card.note ?? '' } : {}),
+    }));
   }
   function grade(value: ReviewGrade) {
-    if (!revealed || !parsed || writing) return;
+    if (!canRate) return;
     void commit(() => host.submitReview({
-      cardPath: path, grade: value, previous: fsrs, effectiveRetention, durationMs: Math.max(0, Date.now() - started),
+      cardPath: path, grade: value, previous: presentedFsrs, effectiveRetention,
+      durationMs: Math.max(0, Date.now() - started),
     }));
   }
   const edit = () => void host.openCardForEdit(path);
@@ -110,7 +124,7 @@ export function ReviewCard(props: Props) {
     else if (key === 'r') setWriting(true);
     else {
       const value = grades.find(item => String(item) === key);
-      if (!value || !revealed || !parsed) return false;
+      if (!value || !canRate) return false;
       grade(value);
     }
     return true;
@@ -122,9 +136,14 @@ export function ReviewCard(props: Props) {
       <span>{counter}</span>
       <div class="recraft-row">
         <button disabled={busy} onClick={edit}>编辑 <kbd>E</kbd></button>
-        <button class="recraft-desktop" disabled={busy} onClick={() => setWriting(true)}>标待改 <kbd>R</kbd></button>
-        <button disabled={busy} onClick={() => change('paused')}>暂缓</button>
-        <button disabled={busy} onClick={() => change('graduated')}>毕业</button>
+        <details class="recraft-more">
+          <summary>更多</summary>
+          <div onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); }}>
+            <button class="recraft-desktop" disabled={busy} onClick={() => setWriting(true)}>标待改 <kbd>R</kbd></button>
+            <button disabled={busy} onClick={() => change('paused')}>暂缓</button>
+            <button disabled={busy} onClick={() => change('graduated')}>毕业</button>
+          </div>
+        </details>
       </div>
     </header>
     <div class="recraft-canvas">
@@ -134,17 +153,17 @@ export function ReviewCard(props: Props) {
           {hint && parsed.hint && <MarkdownBlock {...block} className="recraft-note" markdown={parsed.hint} />}
           {revealed && <>
             {!!points.length && <section>
-              <p class="recraft-muted" aria-live="polite">已自查命中 {points.filter((_, i) => hits.has(i)).length} / {points.length}</p>
-              {points.map((point, i) => <label key={i} class="recraft-check">
-                <input type="checkbox" checked={hits.has(i)} onChange={() => {
+              <p class="recraft-muted" aria-live="polite">已自查命中 {pointKeys.filter(key => hits.has(key)).length} / {points.length}</p>
+              {pointKeys.map((key, i) => <label key={key} class="recraft-check">
+                <input type="checkbox" checked={hits.has(key)} onChange={() => {
                   const next = new Set(hits);
-                  if (!next.delete(i)) next.add(i);
+                  if (!next.delete(key)) next.add(key);
                   setHits(next);
                 }} />
-                <MarkdownBlock {...block} markdown={point} />
+                <MarkdownBlock {...block} markdown={points[i]!} />
               </label>)}
             </section>}
-            <Sections app={app} path={path} items={sections.slice(0, visible)} />
+            <Sections app={app} host={host} path={path} items={sections.slice(0, visible)} />
             {!sections.length && !points.length && <p class="recraft-muted">暂无答案，可编辑原卡补充。</p>}
             <ContextFacts {...props} retention={effectiveRetention} />
           </>}
@@ -152,6 +171,13 @@ export function ReviewCard(props: Props) {
       </article>
     </div>
     <footer class="recraft-actions">
+      {!busy && (card.fsrsError || (revealed && !preview)
+        ? <div class="recraft-row recraft-note" role="status">
+          调度信息需要修复，已暂停评分。<button onClick={edit}>编辑原卡</button>
+        </div>
+        : externallyUpdated && <div class="recraft-row recraft-note" role="status">
+          这张卡已在其他设备更新<button onClick={props.refresh}>刷新队列</button>
+        </div>)}
       {writing ? <RewriteForm save={note => change('rewrite', note)} cancel={() => setWriting(false)} busy={busy} />
         : <>
           <div class="recraft-row recraft-controls">
@@ -167,7 +193,7 @@ export function ReviewCard(props: Props) {
             <button class="recraft-mobile" disabled={busy} onClick={() => setWriting(true)}>标待改</button>
           </div>
           {parsed && preview && <div class="recraft-ratings">
-            {grades.map(value => <button key={value} disabled={busy} onClick={() => grade(value)}>
+            {grades.map(value => <button key={value} disabled={!canRate} onClick={() => grade(value)}>
               <span><kbd>{value}</kbd> {gradeNames[value]}</span>
               <small>{preview[value].intervalLabel}</small>
             </button>)}
@@ -177,12 +203,21 @@ export function ReviewCard(props: Props) {
   </>;
 }
 
-function ContextFacts({ host, card, settings, retention, contentRevision }: Props & { retention: number }) {
+function ContextFacts({ host, card, settings, retention, contextRevision }: Props & { retention: number }) {
   const [expanded, setExpanded] = useState(false);
   const links = useMemo(() => expanded ? host.resolveContextLinks(card.path) : [],
-    [expanded, host, card.path, contentRevision]);
+    [expanded, host, card.path, contextRevision]);
   const { fsrs } = card;
   const percent = (value: number) => Number((value * 100).toFixed(2)) + '%';
+  let recall = '—';
+  let failed = false;
+  if (expanded && fsrs) {
+    try {
+      recall = percent(computeRetrievability(fsrs, new Date(), settings));
+    } catch {
+      failed = true;
+    }
+  }
   return <details class="recraft-facts" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>来源、反链与记忆状态</summary>
     {expanded && <>
@@ -197,8 +232,9 @@ function ContextFacts({ host, card, settings, retention, contentRevision }: Prop
       <div class="recraft-row">
         <span>稳定度 S {fsrs?.stability ?? '—'}</span>
         <span>难度 D {fsrs?.difficulty ?? '—'}</span>
-        <span>可提取率 R {fsrs ? percent(computeRetrievability(fsrs, new Date(), settings)) : '—'}</span>
+        <span>可提取率 R {recall}</span>
         <span>复习/遗忘 {fsrs?.reps ?? 0} / {fsrs?.lapses ?? 0}</span>
+        {failed && <span>无法计算记忆状态。<button onClick={() => void host.openCardForEdit(card.path)}>编辑原卡</button></span>}
         <span>目标保持率 {percent(retention)}</span>
       </div>
     </>}

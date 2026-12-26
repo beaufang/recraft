@@ -45,10 +45,14 @@ function nextFenceState(line: string, current: FenceState | null): FenceState | 
   }
   const token = match[1];
   const char = token[0] as '`' | '~';
+  const rest = trimmed.slice(token.length);
   if (!current) {
+    if (char === '`' && rest.includes('`')) {
+      return null;
+    }
     return { char, length: token.length };
   }
-  if (current.char === char && token.length >= current.length && trimmed.slice(token.length).trim() === '') {
+  if (current.char === char && token.length >= current.length && rest.trim() === '') {
     return null;
   }
   return current;
@@ -65,6 +69,34 @@ function normalizeHeading(text: string): string {
 function matchesAlias(heading: string, aliases: readonly string[]): boolean {
   const normalized = normalizeHeading(heading);
   return aliases.some(alias => normalizeHeading(alias) === normalized);
+}
+
+export function containsQuestionBoundary(markdown: string, questionAliases: readonly string[]): boolean {
+  const text = markdown.replace(/\r\n/g, '\n');
+  void questionAliases;
+  return !!splitByFirstHorizontalRule(text)
+    || splitByH2(text).some(block => block.heading !== null);
+}
+
+export function demoteQuestionHeadings(question: string): string {
+  let fence: FenceState | null = null;
+  const lines: string[] = [];
+  for (const line of question.split(/\r?\n/)) {
+    const updated = nextFenceState(line, fence);
+    const fenceChanged = updated !== fence;
+    fence = updated;
+    if (fenceChanged || fence) {
+      lines.push(line);
+    } else if (isThematicBreak(line)) {
+      lines.push('***');
+    } else {
+      lines.push(line.replace(/^##(?=\s)/, '###'));
+    }
+  }
+  if (fence) {
+    lines.push(fence.char.repeat(fence.length));
+  }
+  return lines.join('\n');
 }
 
 function splitByH2(markdown: string): RawBlock[] {
@@ -214,18 +246,21 @@ function classifyAnswerBlocks(
 export function parseCardMarkdown(markdown: string, options: ParseCardOptions): ParsedCard {
   const aliases = options.headingAliases ?? DEFAULT_HEADING_ALIASES;
   const body = stripFrontmatter(markdown).trim();
-  const blocks = splitByH2(body);
+  const ruleSplit = splitByFirstHorizontalRule(body);
+  const questionSearchBlocks = splitByH2(ruleSplit ? ruleSplit.before : body);
 
-  const explicitQuestionIndex = blocks.findIndex(
+  const explicitQuestionIndex = questionSearchBlocks.findIndex(
     block => block.heading !== null && matchesAlias(block.heading, aliases.question),
   );
 
   if (explicitQuestionIndex !== -1) {
-    const questionBlock = blocks[explicitQuestionIndex];
-    const remainingBlocks = blocks.filter((_, index) => index !== explicitQuestionIndex);
-    const answerMarkdown = remainingBlocks
-      .map(block => (block.heading ? `## ${block.heading}\n${block.content}` : block.content))
-      .join('\n\n');
+    const questionBlock = questionSearchBlocks[explicitQuestionIndex];
+    const remainingBeforeRule = questionSearchBlocks.filter((_, index) => index !== explicitQuestionIndex);
+    const answerParts = [
+      ...remainingBeforeRule.map(block => (block.heading ? `## ${block.heading}\n${block.content}` : block.content)),
+      ...(ruleSplit?.after ? [ruleSplit.after] : []),
+    ];
+    const answerMarkdown = answerParts.join('\n\n');
     const classified = classifyAnswerBlocks(answerMarkdown, aliases);
     return {
       question: options.questionOverride?.trim() || questionBlock?.content || options.fallbackTitle,
@@ -236,7 +271,6 @@ export function parseCardMarkdown(markdown: string, options: ParseCardOptions): 
     };
   }
 
-  const ruleSplit = splitByFirstHorizontalRule(body);
   if (ruleSplit && ruleSplit.before.length > 0) {
     const classified = classifyAnswerBlocks(ruleSplit.after, aliases);
     return {

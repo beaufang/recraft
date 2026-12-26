@@ -29,9 +29,14 @@ export class RecraftLeafManager {
     return leaf;
   }
 
-  async openContextNote(file: TFile, sourceLeaf?: WorkspaceLeaf | null): Promise<WorkspaceLeaf | null> {
+  async openContextNote(
+    file: TFile, sourceLeaf?: WorkspaceLeaf | null, subpath?: string,
+  ): Promise<WorkspaceLeaf | null> {
     const leaf = this.getCompanion(sourceLeaf);
-    await leaf.openFile(file, { active: Platform.isMobile });
+    await leaf.openFile(file, {
+      active: Platform.isMobile,
+      ...(subpath ? { eState: { subpath } } : {}),
+    });
     if (!Platform.isMobile && sourceLeaf && sourceLeaf.parent != null) {
       this.app.workspace.setActiveLeaf(sourceLeaf, { focus: true });
     }

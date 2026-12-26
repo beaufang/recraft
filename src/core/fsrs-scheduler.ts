@@ -1,6 +1,7 @@
 import {
   DEFAULT_MAXIMUM_INTERVAL,
   Rating,
+  S_MIN,
   State,
   dateChrono,
   defaultLearningSteps,
@@ -17,7 +18,15 @@ import {
   type StepUnit,
 } from 'ts-fsrs';
 import { FSRS6Model, migrateFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
-import { DEFAULT_SETTINGS, type FsrsCardState, type FsrsLearningState, type ReviewGrade } from './types';
+import {
+  DEFAULT_SETTINGS,
+  FSRS_LEARNING_STATES,
+  type FsrsCardState,
+  type FsrsLearningState,
+  type ReviewGrade,
+} from './types';
+
+export const MIN_FSRS_STABILITY = S_MIN;
 
 const fsrs6SchedulerDefinition = defineScheduler({
   model: FSRS6Model,
@@ -106,6 +115,49 @@ function roundMetric(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function roundStability(value: number, state: FsrsLearningState): number {
+  const rounded = Math.round(value * 10_000) / 10_000;
+  if (state === 'new') {
+    return Math.max(0, rounded);
+  }
+  return Math.max(MIN_FSRS_STABILITY, rounded);
+}
+
+function roundDifficulty(value: number, state: FsrsLearningState): number {
+  const rounded = roundMetric(value);
+  const min = state === 'new' ? 0 : 1;
+  return Math.min(10, Math.max(min, rounded));
+}
+
+export function isValidFsrsCardState(fsrs: FsrsCardState): boolean {
+  if (!Number.isFinite(Date.parse(fsrs.due)) || !Number.isFinite(Date.parse(fsrs.lastReview))) {
+    return false;
+  }
+  if (!(FSRS_LEARNING_STATES as readonly string[]).includes(fsrs.state)) {
+    return false;
+  }
+  const minStability = fsrs.state === 'new' ? 0 : MIN_FSRS_STABILITY;
+  const minDifficulty = fsrs.state === 'new' ? 0 : 1;
+  return Number.isFinite(fsrs.stability) && fsrs.stability >= minStability
+    && Number.isFinite(fsrs.difficulty) && fsrs.difficulty >= minDifficulty && fsrs.difficulty <= 10
+    && Number.isSafeInteger(fsrs.reps) && fsrs.reps >= 0
+    && Number.isSafeInteger(fsrs.lapses) && fsrs.lapses >= 0
+    && (fsrs.learningStep === undefined || (Number.isSafeInteger(fsrs.learningStep) && fsrs.learningStep >= 0));
+}
+
+export function isSameFsrsState(a: FsrsCardState | null, b: FsrsCardState | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.due === b.due
+    && a.lastReview === b.lastReview
+    && a.state === b.state
+    && a.stability === b.stability
+    && a.difficulty === b.difficulty
+    && a.reps === b.reps
+    && a.lapses === b.lapses
+    && (a.learningStep ?? 0) === (b.learningStep ?? 0);
+}
+
 export function formatIntervalLabel(from: Date, to: Date): string {
   const diffMs = Math.max(0, to.getTime() - from.getTime());
   const minutes = Math.round(diffMs / 60_000);
@@ -191,11 +243,12 @@ function buildOutcome(
   const elapsedDays = previousLastReview
     ? Math.max(0, (now.getTime() - new Date(previousLastReview).getTime()) / 86_400_000)
     : 0;
+  const nextLearningState = fromTsFsrsState(card.state);
   const nextState: FsrsCardState = {
     due: card.dueAt.toISOString(),
-    state: fromTsFsrsState(card.state),
-    stability: roundMetric(card.stability),
-    difficulty: roundMetric(card.difficulty),
+    state: nextLearningState,
+    stability: roundStability(card.stability, nextLearningState),
+    difficulty: roundDifficulty(card.difficulty, nextLearningState),
     reps: card.reps,
     lapses: card.lapses,
     lastReview: now.toISOString(),

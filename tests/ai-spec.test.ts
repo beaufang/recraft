@@ -8,6 +8,7 @@ it('copies the external authoring contract with one draft field and progressive 
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   expect(await copyAiCardSpecToClipboard()).toBe(true);
   expect(writeText).toHaveBeenCalledExactlyOnceWith(AI_CARD_SPEC_PROMPT);
+  expect(AI_CARD_SPEC_PROMPT).toContain('sr_learning_step');
   expect(AI_CARD_SPEC_PROMPT.match(/^sr_.+$/gm)).toEqual(['sr_status: draft']);
   for (const heading of ['提示', '要点', '解析', '实战案例']) {
     expect(AI_CARD_SPEC_PROMPT).toContain('\n## ' + heading);

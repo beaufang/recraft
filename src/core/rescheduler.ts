@@ -22,7 +22,7 @@ export function planSmoothReschedule(
   const start = getStudyDayStart(now, settings.dayRolloverHour);
   const recall = createRetrievabilityCalculator(now, settings);
   const overdue = cards.flatMap(card => {
-    if (card.status !== 'active' || !card.fsrs || !isCardOverdue(card.fsrs, now, settings.dayRolloverHour)
+    if (card.fsrsError || card.status !== 'active' || !card.fsrs || !isCardOverdue(card.fsrs, now, settings.dayRolloverHour)
       || !matchesAdHocScope(card, scope, settings.savedScopes)) return [];
     const { priority, effectiveRetention, isPausedByScope } = resolveCardPolicy(card, settings, { activeScope: scope });
     if (isPausedByScope) return [];
@@ -47,6 +47,7 @@ export function planSmoothReschedule(
     buckets.push({ dayOffset, dateLabel: localDateLabel(anchor), cards: dayCards });
   }
   return {
+    scope,
     moves: buckets.flatMap(bucket => bucket.cards),
     buckets,
     totalOverdue: overdue.length,

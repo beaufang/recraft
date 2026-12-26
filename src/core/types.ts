@@ -24,6 +24,7 @@ export interface CardRecord {
   readonly title: string;
   readonly status: CardStatus;
   readonly fsrs: FsrsCardState | null;
+  readonly fsrsError?: string;
   readonly note?: string;
   readonly retentionOverride?: number;
   readonly questionOverride?: string;
@@ -127,6 +128,7 @@ export interface RescheduleDayBucket {
 }
 
 export interface ReschedulePlan {
+  readonly scope?: AdHocScope;
   readonly moves: readonly RescheduleMove[];
   readonly buckets: readonly RescheduleDayBucket[];
   readonly totalOverdue: number;

@@ -1,3 +1,4 @@
+import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
   AdHocScope, CardRecord, CardStatus, ContextLink, FsrsCardState, RecraftSettings,
@@ -24,13 +25,15 @@ export interface RecraftViewHost {
   updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
   getCards(): readonly CardRecord[];
   getContentRevision(): number;
+  getContextRevision(): number;
   getViewLeaf(): WorkspaceLeaf;
   readCardMarkdown(cardPath: string): Promise<string | null>;
   resolveContextLinks(cardPath: string): ContextLink[];
   submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null>;
-  updateCardStatus(cardPath: string, status: CardStatus, note?: string): Promise<boolean>;
+  updateCardStatus(cardPath: string, status: CardStatus, note?: string, expected?: ExpectedCardStatus): Promise<boolean>;
   applySmoothReschedule(plan: ReschedulePlan): Promise<number>;
   openCardForEdit(cardPath: string): Promise<void>;
+  openInternalLink(href: string, sourcePath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
   openCreateCardModal(): void;
   copyAiSpec(): Promise<void>;
@@ -42,6 +45,7 @@ export interface WorkspaceProps {
   cards: readonly CardRecord[];
   settings: RecraftSettings;
   contentRevision: number;
+  contextRevision: number;
 }
 
 export interface SessionOptions {

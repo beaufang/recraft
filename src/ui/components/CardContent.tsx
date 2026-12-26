@@ -1,4 +1,3 @@
-import type { App } from 'obsidian';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { parseCardMarkdown, type CardRecord, type RevealSection } from '../../core';
 import type { WorkspaceProps } from '../host';
@@ -27,11 +26,15 @@ export function useCardContent(
   }, [source, card, settings.headingAliases]);
 }
 
-export function Sections({ app, path, items }: {
-  app: App; path: string; items: readonly RevealSection[];
+export function markdownProps({ app, host }: Pick<WorkspaceProps, 'app' | 'host'>, sourcePath: string) {
+  return { app, sourcePath, onOpenInternalLink: (href: string) => void host.openInternalLink(href, sourcePath) };
+}
+
+export function Sections({ app, host, path, items }: Pick<WorkspaceProps, 'app' | 'host'> & {
+  path: string; items: readonly RevealSection[];
 }) {
   return <>{items.map(({ heading, content }, index) =>
-    <MarkdownBlock key={index} app={app} sourcePath={path}
+    <MarkdownBlock key={index} {...markdownProps({ app, host }, path)}
       markdown={heading ? '## ' + heading + '\n' + content : content} />
   )}</>;
 }

@@ -1,12 +1,13 @@
-import { Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import {
-  applyReview, DEFAULT_SETTINGS, type CardRecord, type CardStatus, type RecraftSettings,
-  type ReschedulePlan, type ReviewOutcome,
+  applyReview, DEFAULT_SETTINGS, isCardOverdue, matchesAdHocScope, resolveCardPolicy,
+  type CardRecord, type CardStatus, type RecraftSettings, type ReschedulePlan, type ReviewOutcome,
 } from './core';
 import {
-  CardConflictError, commitCardReview, copyAiCardSpecToClipboard, isExcludedVaultPath,
-  readCardRecord, RecraftLeafManager, resolveCardContextLinks, ReviewLogStore, scanVaultCards,
-  writeCardDueDate, writeCardStatus,
+  buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard,
+  extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, resolveInternalLink,
+  type ExpectedCardStatus, readCardRecord, RecraftLeafManager, resolveCardContextLinks,
+  ReviewLogStore, scanVaultCards, writeCardDueDate, writeCardStatus,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
@@ -17,7 +18,10 @@ import {
 export default class RecraftPlugin extends Plugin {
   settings: RecraftSettings = { ...DEFAULT_SETTINGS };
   private readonly cardMap = new Map<string, CardRecord>();
+  private readonly fileRevisions = new Map<string, number>();
   private contentRevision = 0;
+  private contextRevision = 0;
+  private pendingSettings = Promise.resolve(true);
   private readonly logStore = new ReviewLogStore(this.app, this.manifest.id);
   private readonly leafManager = new RecraftLeafManager(this.app);
 
@@ -29,23 +33,35 @@ export default class RecraftPlugin extends Plugin {
     this.addSettingTab(new RecraftSettingTab(this.app, this));
     this.app.workspace.onLayoutReady(() => this.rebuildIndex());
     this.registerEvent(this.app.metadataCache.on('changed', file => {
-      this.contentRevision++;
-      this.refreshFile(file);
+      this.bumpFileRevision(file.path);
+      this.refreshFile(file, true);
+    }));
+    this.registerEvent(this.app.metadataCache.on('resolve', file => {
+      this.contextRevision++;
+      if (this.cardMap.has(file.path)) this.refreshFile(file);
+      else this.refreshOpenViews();
     }));
     this.registerEvent(this.app.vault.on('modify', file => {
+      this.bumpFileRevision(file.path);
       if (this.cardMap.has(file.path)) {
         this.contentRevision++;
         this.refreshOpenViews();
       }
     }));
     this.registerEvent(this.app.vault.on('delete', file => {
-      if (this.cardMap.delete(file.path)) this.refreshOpenViews();
+      this.fileRevisions.delete(file.path);
+      this.cardMap.delete(file.path);
+      this.contextRevision++;
+      this.refreshOpenViews();
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      this.contextRevision++;
+      this.fileRevisions.delete(oldPath);
+      this.cardMap.delete(oldPath);
       if (file instanceof TFile) {
-        this.cardMap.delete(oldPath);
+        this.bumpFileRevision(file.path);
         this.refreshFile(file);
-      }
+      } else this.refreshOpenViews();
     }));
   }
 
@@ -80,10 +96,18 @@ export default class RecraftPlugin extends Plugin {
     this.addCommand({
       id: 'enroll-current-note', name: 'Add current note as card',
       checkCallback: checking => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file) return false;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const file = view?.file ?? null;
+        if (!file || isExcludedVaultPath(file.path, this.settings.excludedFolders)) return false;
         if (!checking) {
-          void this.updateCardStatus(file.path, 'active').then(ok => {
+          const current = readLatestCardFrontmatter(this.app, file);
+          if (current?.status === 'rewrite' || this.cardMap.get(file.path)?.status === 'rewrite') {
+            new Notice('该卡片处于待修订状态，请在待修订队列中完成修订恢复。');
+            return true;
+          }
+          void this.updateCardStatus(file.path, 'active', undefined, {
+            status: current?.status ?? null, note: current?.note ?? '',
+          }).then(ok => {
             if (ok) new Notice('已将「' + file.basename + '」加入复习。');
           });
         }
@@ -103,6 +127,7 @@ export default class RecraftPlugin extends Plugin {
       updateSettings: patch => this.updateSettings(patch),
       getCards: () => [...this.cardMap.values()],
       getContentRevision: () => this.contentRevision,
+      getContextRevision: () => this.contextRevision,
       getViewLeaf: () => leaf,
       readCardMarkdown: async path => {
         const file = this.fileFor(path);
@@ -118,9 +143,15 @@ export default class RecraftPlugin extends Plugin {
         return file ? resolveCardContextLinks(this.app, file, this.settings) : [];
       },
       submitReview: input => this.submitReview(input),
-      updateCardStatus: (path, status, note) => this.updateCardStatus(path, status, note),
+      updateCardStatus: (path, status, note, expected) => this.updateCardStatus(path, status, note, expected),
       applySmoothReschedule: plan => this.applySmoothReschedule(plan),
       openCardForEdit: path => this.openNote(path, leaf, true),
+      openInternalLink: async (href, sourcePath) => {
+        const dest = resolveInternalLink(this.app, href, sourcePath, this.settings.excludedFolders);
+        if (dest === undefined) new Notice('目标笔记位于排除目录，已阻止打开。');
+        else if (!dest) new Notice('未找到目标笔记。');
+        else await this.openNote(dest, leaf, false, extractLinkSubpath(href));
+      },
       openContextNote: path => this.openNote(path, leaf, false),
       openCreateCardModal: () => this.createCard(),
       copyAiSpec: () => this.copyAiSpec(),
@@ -132,15 +163,17 @@ export default class RecraftPlugin extends Plugin {
     return this.app.vault.getFileByPath(path);
   }
 
-  private async openNote(path: string, leaf: WorkspaceLeaf, edit: boolean): Promise<void> {
-    const file = this.fileFor(path);
+  private async openNote(
+    target: string | TFile, leaf: WorkspaceLeaf, edit: boolean, subpath?: string,
+  ): Promise<void> {
+    const file = typeof target === 'string' ? this.fileFor(target) : target;
     if (!file) {
       new Notice('笔记已移除或位于排除目录。');
       return;
     }
     try {
       if (edit) await this.leafManager.openCardForEdit(file, leaf);
-      else await this.leafManager.openContextNote(file, leaf);
+      else await this.leafManager.openContextNote(file, leaf, subpath);
     } catch {
       new Notice('暂时无法打开笔记。');
     }
@@ -171,12 +204,10 @@ export default class RecraftPlugin extends Plugin {
     }
     const now = new Date();
     try {
-      const { outcome, current } = await commitCardReview(this.app, file, previous, disk => {
-        const state = disk.fsrs && { ...disk.fsrs, learningStep: previous?.learningStep };
-        return applyReview(state, cardPath, grade, now, {
+      const { outcome, current } = await commitCardReview(this.app, file, previous, disk =>
+        applyReview(disk.fsrs, cardPath, grade, now, {
           ...this.settings, desiredRetention: disk.retentionOverride ?? effectiveRetention,
-        });
-      });
+        }));
       this.cardMap.set(cardPath, { ...card, ...current, fsrs: outcome.nextState });
       this.refreshOpenViews();
       const logged = await this.logStore.append({
@@ -196,35 +227,81 @@ export default class RecraftPlugin extends Plugin {
     }
   }
 
-  private async updateCardStatus(path: string, status: CardStatus, note?: string): Promise<boolean> {
+  private async updateCardStatus(
+    path: string, status: CardStatus, note?: string, expected?: ExpectedCardStatus,
+  ): Promise<boolean> {
     const file = this.fileFor(path);
     if (!file) {
       new Notice('这篇笔记已移除、位于排除目录或并非 Markdown 文件，未更改状态。');
       return false;
     }
     try {
-      await writeCardStatus(this.app, file, status, note);
+      await writeCardStatus(this.app, file, status, note, expected);
       const card = this.cardMap.get(path) ?? readCardRecord(this.app, file, this.settings)
         ?? { path, title: file.basename, fsrs: null, tags: [], links: [], note: undefined };
       this.cardMap.set(path, { ...card, status,
         note: status === 'active' ? undefined : note?.trim() || card.note });
       this.refreshOpenViews();
       return true;
-    } catch {
-      new Notice('未能更新卡片状态，请重试。');
+    } catch (error) {
+      if (error instanceof CardConflictError) {
+        this.refreshFile(file);
+        new Notice('卡片状态或批注已在别处更新，已刷新。');
+      } else new Notice('未能更新卡片状态，请重试。');
       return false;
     }
   }
 
   private async applySmoothReschedule(plan: ReschedulePlan): Promise<number> {
+    if (this.settings.vacationMode) {
+      new Notice('假期中，已暂停调整到期日。');
+      return 0;
+    }
+    const scope = plan.scope ?? { kind: 'all' };
     let applied = 0;
     for (const move of plan.moves) {
       const file = this.fileFor(move.cardPath);
       const card = this.cardMap.get(move.cardPath);
-      if (!file || card?.status !== 'active' || card.fsrs?.due !== move.previousDue) continue;
+      if (!file || card?.status !== 'active' || card.fsrsError || card.fsrs?.due !== move.previousDue
+        || !isCardOverdue(card.fsrs, new Date(), this.settings.dayRolloverHour)
+        || !matchesAdHocScope(card, scope, this.settings.savedScopes)
+        || resolveCardPolicy(card, this.settings, { activeScope: scope }).isPausedByScope) continue;
       try {
-        await writeCardDueDate(this.app, file, move.nextDue, move.previousDue);
-        this.cardMap.set(file.path, { ...card, fsrs: { ...card.fsrs, due: move.nextDue } });
+        const pathBeforeRead = file.path;
+        const revBeforeRead = this.fileRevisions.get(pathBeforeRead) ?? 0;
+        const mtimeBeforeRead = file.stat?.mtime;
+        const bodyMarkdown = await this.app.vault.read(file);
+        const updated: { record: CardRecord | null } = { record: null };
+        await writeCardDueDate(this.app, file, move.nextDue, move.previousDue, (current, fm) => {
+          if (this.settings.vacationMode || current.status !== 'active' || current.fsrsError) {
+            return false;
+          }
+          if (file.path !== pathBeforeRead
+            || (this.fileRevisions.get(pathBeforeRead) ?? 0) !== revBeforeRead
+            || file.stat?.mtime !== mtimeBeforeRead) {
+            return false;
+          }
+          const candidate = buildCardRecordFromFrontmatter(this.app, file, fm, this.settings, bodyMarkdown);
+          if (!candidate || candidate.status !== 'active' || candidate.fsrsError || !candidate.fsrs) {
+            return false;
+          }
+          const eligible = isCardOverdue(candidate.fsrs, new Date(), this.settings.dayRolloverHour)
+            && matchesAdHocScope(candidate, scope, this.settings.savedScopes)
+            && !resolveCardPolicy(candidate, this.settings, { activeScope: scope }).isPausedByScope;
+          if (eligible) {
+            updated.record = { ...candidate, fsrs: { ...candidate.fsrs, due: move.nextDue } };
+          }
+          return eligible;
+        });
+        if (updated.record && !isExcludedVaultPath(file.path, this.settings.excludedFolders)
+          && this.cardMap.has(file.path)) {
+          this.cardMap.set(
+            file.path,
+            updated.record.path === file.path
+              ? updated.record
+              : { ...updated.record, path: file.path, title: file.basename },
+          );
+        }
         applied++;
       } catch {
         // A synced change or an unavailable note should not block unrelated moves.
@@ -235,23 +312,30 @@ export default class RecraftPlugin extends Plugin {
     return applied;
   }
 
-  private async updateSettings(patch: Partial<RecraftSettings>): Promise<boolean> {
-    const previous = this.settings;
-    this.settings = mergeSettings({ ...previous, ...patch });
-    try {
-      await this.saveSettings();
+  updateSettings(patch: Partial<RecraftSettings>): Promise<boolean> {
+    this.pendingSettings = this.pendingSettings.then(async () => {
+      const previous = this.settings.excludedFolders;
+      const next = mergeSettings({ ...this.settings, ...patch });
+      try {
+        await this.saveData(next);
+      } catch {
+        this.refreshOpenViews();
+        new Notice('设置未保存，请重试。');
+        return false;
+      }
+      this.settings = next;
+      if (previous.length !== next.excludedFolders.length
+        || previous.some((folder, i) => folder !== next.excludedFolders[i])) {
+        this.contextRevision++;
+        this.rebuildIndex();
+      } else this.refreshOpenViews();
       return true;
-    } catch {
-      this.settings = previous;
-      this.refreshOpenViews();
-      new Notice('设置未保存，请重试。');
-      return false;
-    }
+    });
+    return this.pendingSettings;
   }
 
-  async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
-    this.rebuildIndex();
+  private bumpFileRevision(path: string): void {
+    this.fileRevisions.set(path, (this.fileRevisions.get(path) ?? 0) + 1);
   }
 
   private rebuildIndex(): void {
@@ -260,8 +344,12 @@ export default class RecraftPlugin extends Plugin {
     this.refreshOpenViews();
   }
 
-  private refreshFile(file: TFile): void {
+  private refreshFile(file: TFile, contentChanged = false): void {
     const record = readCardRecord(this.app, file, this.settings);
+    if (contentChanged) {
+      if (!record && !this.cardMap.has(file.path)) return;
+      this.contentRevision++;
+    }
     if (record) this.cardMap.set(file.path, record);
     else this.cardMap.delete(file.path);
     this.refreshOpenViews();

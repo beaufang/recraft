@@ -1,10 +1,13 @@
 import type { App, TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, writeCardDueDate, writeCardSchedulingState, writeCardStatus,
+  CardConflictError, commitCardReview, extractCardProperties, readCardFrontmatter, readLatestCardFrontmatter, writeCardDueDate, writeCardSchedulingState, writeCardStatus,
 } from '../src/obsidian/frontmatter';
 import { readCardRecord } from '../src/obsidian/indexer';
-import { DEFAULT_SETTINGS } from '../src/core';
+import {
+  applyReview, buildReviewQueue, DEFAULT_SETTINGS, MIN_FSRS_STABILITY,
+  planSmoothReschedule, previewReview, summarizeTopics,
+} from '../src/core';
 
 const file = { path: 'Notes/Q.md', basename: 'Q' } as TFile;
 const scheduled = {
@@ -18,19 +21,105 @@ function host(frontmatter: Record<string, unknown>) {
     change(frontmatter));
   const app = {
     fileManager: { processFrontMatter },
-    metadataCache: { getFileCache: () => ({ frontmatter, links: [{ link: 'Body#heading' }] }) },
+    metadataCache: { getFirstLinkpathDest: (target: string) => target === 'Alias' ? { path: 'Private/A.md' } : null,
+      getFileCache: () => ({ frontmatter, links: [{ link: 'Body#heading' }] }) },
   } as unknown as App;
   return { app, processFrontMatter };
 }
 
 describe('card frontmatter', () => {
-  it('requires a recognized status and treats incomplete scheduling as new', () => {
+  it('requires a recognized status and permits lazy scheduling only when no state exists', () => {
     expect(readCardFrontmatter(undefined)).toBeNull();
     expect(readCardFrontmatter({ sr_status: 'archived' })).toBeNull();
     expect(readCardFrontmatter({ sr_status: 'active' })?.fsrs).toBeNull();
+    expect(readCardFrontmatter({ sr_status: 'active', sr_due: null })?.fsrsError).toBeUndefined();
+    expect(readCardFrontmatter({ sr_status: 'active', sr_learning_step: 0 })?.fsrsError).toBeTruthy();
     expect(readCardFrontmatter({ ...scheduled, sr_due: 'broken' })?.fsrs).toBeNull();
     expect(readCardFrontmatter({ ...scheduled, sr_stability: Infinity })?.fsrs).toBeNull();
     expect(readCardFrontmatter({ ...scheduled, sr_retention: 1 })?.retentionOverride).toBeUndefined();
+  });
+
+  it.each([
+    { sr_reps: -1 }, { sr_reps: 1.1 }, { sr_reps: Number.MAX_SAFE_INTEGER + 1 },
+    { sr_lapses: -1 }, { sr_stability: 0 }, { sr_stability: 0.0005 }, { sr_difficulty: 0 }, { sr_difficulty: 11 },
+    { sr_due: '2026-02-30T12:00:00Z' }, { sr_due: '01/01/2026' }, { sr_last_review: undefined },
+    { sr_state: 'unknown' }, { sr_state: 'learning', sr_learning_step: -1 },
+    { sr_learning_step: 0.5 }, { sr_learning_step: '1' }, { sr_learning_step: Infinity },
+  ])('isolates damaged metadata %o without overwriting history', async patch => {
+    const fm = { ...scheduled, sr_status: 'active', ...patch };
+    const before = { ...fm };
+    const { app } = host(fm);
+    const record = readCardRecord(app, file, DEFAULT_SETTINGS)!;
+    expect(record.fsrs).toBeNull();
+    expect(record.fsrsError).toBeTruthy();
+    const now = new Date('2026-12-26');
+    expect(buildReviewQueue([record], DEFAULT_SETTINGS, now)).toMatchObject({ newCardCount: 0, items: [] });
+    expect(summarizeTopics([record], DEFAULT_SETTINGS, now)).toEqual([]);
+    expect(planSmoothReschedule([record], DEFAULT_SETTINGS, now).moves).toEqual([]);
+    const compute = vi.fn();
+    await expect(commitCardReview(app, file, null, compute)).rejects.toThrow('Corrupted scheduling metadata.');
+    await expect(writeCardDueDate(app, file, now.toISOString())).rejects.toThrow(CardConflictError);
+    expect(compute).not.toHaveBeenCalled();
+    expect(fm).toEqual(before);
+  });
+
+  it('accepts legacy steps and zero metrics only on new cards, and persists relearning steps', async () => {
+    expect(readCardFrontmatter({ ...scheduled, sr_state: 'new', sr_difficulty: 0, sr_stability: 0 })?.fsrs).toBeTruthy();
+    const fm = { ...scheduled, sr_state: 'relearning' };
+    const { app } = host(fm);
+    const state = readCardFrontmatter(fm)!.fsrs!;
+    expect(state.learningStep).toBeUndefined();
+    await writeCardSchedulingState(app, file, state);
+    expect(fm).toHaveProperty('sr_learning_step', 0);
+    await writeCardSchedulingState(app, file, { ...state, state: 'review' });
+    expect(fm).not.toHaveProperty('sr_learning_step');
+  });
+
+  it('never rounds stability below FSRS minimum across repeated Again lapses', async () => {
+    const fm: Record<string, unknown> = { sr_status: 'active' };
+    const { app } = host(fm);
+    let now = new Date('2026-12-26T09:00:00.000Z');
+    for (let i = 0; i < 10; i++) {
+      const current = readCardFrontmatter(fm)!;
+      expect(current.fsrsError).toBeUndefined();
+      await commitCardReview(app, file, current.fsrs, disk =>
+        applyReview(disk.fsrs, file.path, 1, now, { enableFuzz: false }));
+      const reread = readCardFrontmatter(fm)!;
+      expect(reread.fsrsError).toBeUndefined();
+      expect(reread.fsrs?.stability).toBeGreaterThanOrEqual(MIN_FSRS_STABILITY);
+      expect(() => previewReview(reread.fsrs, file.path, now, { enableFuzz: false })).not.toThrow();
+      now = new Date(Date.parse(reread.fsrs!.due) + 60_000);
+    }
+  });
+
+  it('rejects commitCardReview when only sr_learning_step changed on disk', async () => {
+    const fm: Record<string, unknown> = {
+      ...scheduled, sr_status: 'active', sr_state: 'learning', sr_learning_step: 0,
+    };
+    const { app } = host(fm);
+    const snapshot = readCardFrontmatter(fm)!.fsrs!;
+    fm.sr_learning_step = 1;
+    await expect(commitCardReview(app, file, snapshot, disk =>
+      applyReview(disk.fsrs, file.path, 3, new Date('2026-12-26T09:00:00.000Z')))).rejects.toThrow(CardConflictError);
+  });
+
+  it('rejects stale notes and status transitions before mutating frontmatter', async () => {
+    const fm = { ...scheduled, sr_status: 'rewrite', sr_note: 'remote' };
+    const { app } = host(fm);
+    await expect(writeCardStatus(app, file, 'active', undefined, { status: 'rewrite', note: 'old' }))
+      .rejects.toThrow('Card note changed.');
+    await expect(writeCardStatus(app, file, 'graduated', undefined, { status: 'active' }))
+      .rejects.toThrow('Card status changed.');
+    expect(fm).toMatchObject({ sr_status: 'rewrite', sr_note: 'remote' });
+    await writeCardStatus(app, file, 'active', undefined, { status: 'rewrite', note: ' remote ' });
+    expect(fm).not.toHaveProperty('sr_note');
+  });
+
+  it('filters unresolved private paths, encrypted notes and resolved aliases from topics', () => {
+    const { app } = host({ sr_status: 'active', categories: ['[[Private/Secret]]', '[[Lock.mdenc]]', '[[Alias]]'] });
+    const record = readCardRecord(app, file, DEFAULT_SETTINGS)!;
+    expect(record.links).toEqual(['Body']);
+    expect(summarizeTopics([record], DEFAULT_SETTINGS, new Date()).map(topic => topic.label)).toEqual(['Body']);
   });
 
   it('reads complete state and refreshes from cache on each call', () => {

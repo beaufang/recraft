@@ -39,14 +39,17 @@ flowchart TB
 | `sr_status` | `draft \| active \| paused \| rewrite \| graduated` | 建卡必填（唯一触发键） | 活卡片 5 态生命周期 |
 | `sr_due` | ISO 8601 字符串 | 首次复习惰性写入 | 下次到期时间（支持分钟级步长与天级间隔） |
 | `sr_state` | `new \| learning \| review \| relearning` | 首次复习惰性写入 | FSRS 内部学习态 |
-| `sr_stability` | number | 首次复习惰性写入 | 记忆稳定度（天，保留 2 位小数） |
+| `sr_stability` | number | 首次复习惰性写入 | 记忆稳定度（天，保留最多 4 位小数，不低于 `0.001`） |
 | `sr_difficulty` | number | 首次复习惰性写入 | 难度（1.00–10.00） |
 | `sr_reps` | number | 首次复习惰性写入 | 累计复习次数 |
 | `sr_lapses` | number | 首次复习惰性写入 | 累计遗忘重学次数 |
 | `sr_last_review` | ISO 8601 字符串 | 首次复习惰性写入 | 上次实际复习时间 |
+| `sr_learning_step` | 非负安全整数 | `learning` / `relearning` 评分时写入 | 当前短期学习步索引，旧卡缺失按 0 处理，进入 `review` 时删除 |
 | `sr_note` | string | 可选 | 标记 `rewrite` 时的一句话修订批注，恢复 `active` 时清除 |
 | `sr_retention` | number | 可选 | 单卡覆写目标保持率（`0.5 < r < 1`） |
 | `question` | string | 可选 | 显式覆写题面 |
+
+仅当所有调度字段均缺失或为 null 时才视为惰性新卡。调度字段不完整或无效时，保留原始记录，暂停评分和重排，并在主页提示修复。
 
 ## 3. FSRS-6 与弹性排程不变式
 

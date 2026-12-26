@@ -57,6 +57,7 @@ export class RecraftView extends ItemView {
         settings={this.host.getSettings()}
         host={this.host}
         contentRevision={this.host.getContentRevision()}
+        contextRevision={this.host.getContextRevision()}
         navigationRequest={this.navigationRequest}
       />,
       this.mountEl,

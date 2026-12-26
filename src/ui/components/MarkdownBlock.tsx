@@ -7,9 +7,10 @@ export interface MarkdownBlockProps {
   readonly markdown: string;
   readonly sourcePath: string;
   readonly className?: string;
+  readonly onOpenInternalLink?: (href: string, sourcePath: string) => void;
 }
 
-export function MarkdownBlock({ app, markdown, sourcePath, className }: MarkdownBlockProps) {
+export function MarkdownBlock({ app, markdown, sourcePath, className, onOpenInternalLink }: MarkdownBlockProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -39,7 +40,7 @@ export function MarkdownBlock({ app, markdown, sourcePath, className }: Markdown
         if (!href) return;
         event.preventDefault();
         event.stopPropagation();
-        void app.workspace.openLinkText(href, sourcePath, false);
+        onOpenInternalLink?.(href, sourcePath);
       }}
     />
   );

@@ -2,6 +2,8 @@
 
 ## Positioning
 
+**产品标语**　在回忆中巩固，在复习中重塑。
+
 **Recraft**（复锻 / 重塑）是一款面向日常工作与持续学习的 Obsidian 间隔复习插件，原生支持桌面端与移动端（`isDesktopOnly: false`）。
 
 每一张闪卡都是一篇标准 Markdown 笔记；调度元数据以扁平 `sr_*` 属性保存在 YAML Frontmatter 中。停用插件后，所有卡片依然是干净可读、可检索的知识资产。

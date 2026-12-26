@@ -296,11 +296,13 @@
   overflow: hidden;
 }
 
-/* Two rows: the name, then what to do. The conclusion sits at the bottom, so neighbours line up. */
+/* Three rows in every state, so neighbours always line up: the name, what groups the cards, then the conclusion.
+   The card is a container of its own, so what it shows follows its own width rather than the pane's. */
 .recraft-topic {
+  container: topic / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
   padding: 14px 16px 12px;
 }
 
@@ -322,51 +324,74 @@
   font-size: var(--rc-body);
 }
 
-/* The name shrinks first and its explanation gives way before it; the menu keeps its place at the right edge. */
+/* The name gives only as much as it must; the menu keeps its place at the right edge. */
 .recraft-topic-head strong { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recraft-topic-rule { flex: 0 1000 auto; min-width: 0; color: var(--rc-muted); font-size: var(--rc-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recraft-root .recraft-topic-head .recraft-topic-more { margin-left: auto; }
 .recraft-topic-head .recraft-pill.is-paused {
   color: var(--color-orange);
   background: color-mix(in srgb, var(--color-orange) 12%, var(--rc-bg));
 }
 
-/* The conclusion row: counts on the left, actions on the right.
-   In a narrow card the actions wrap onto their own line instead of breaking mid-word. */
-.recraft-topic-foot { display: flex; align-items: flex-start; gap: 4px 8px; min-width: 0; margin-top: auto; }
-.recraft-topic-stat {
-  display: flex;
-  align-items: center;
-  min-height: 30px;
+/* What groups the cards takes one line however long it is; the whole text waits in the tooltip. */
+.recraft-topic-src {
+  min-width: 0;
   margin: 0;
   color: var(--rc-muted);
   font-size: var(--rc-small);
+  line-height: 20px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The conclusion: the counts on the left, one action on the right. Nothing here wraps, so the card keeps its height. */
+.recraft-topic-foot { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 8px; }
+.recraft-topic-stat {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--rc-muted);
+  font-size: var(--rc-small);
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .recraft-topic-stat b { margin-right: 4px; color: var(--rc-text); font-size: 17px; font-weight: 600; }
 .recraft-topic-stat b.is-due { color: var(--rc-sage); }
 .recraft-topic-total { margin-left: 12px; }
 .recraft-topic-total::before { content: "·"; margin-right: 6px; }
-.recraft-topic.is-paused :is(.recraft-topic-head strong, .recraft-topic-rule, .recraft-topic-stat) { opacity: 0.6; }
+/* A card this narrow cannot hold both counts and the action; the total is what goes. */
+@container topic (max-width: 280px) {
+  .recraft-topic-total { display: none; }
+}
+.recraft-topic.is-paused :is(.recraft-topic-head strong, .recraft-topic-src, .recraft-topic-stat) { opacity: 0.6; }
 
-.recraft-topic-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
-.recraft-topic-foot button { min-height: 30px; padding-block: 4px; white-space: nowrap; }
-/* Whatever ends the actions takes back only its own padding, so its text sits on the card's right edge. */
-.recraft-topic-actions button:last-child { margin-right: -11px; }
+.recraft-topic-foot button { flex: none; margin-left: auto; min-height: 30px; padding-block: 4px; white-space: nowrap; }
+/* The action takes back only its own padding, so its text sits on the card's right edge. */
+.recraft-topic-foot button:last-child { margin-right: -11px; }
 .recraft-root .recraft-topic-link { color: var(--rc-muted); }
 .recraft-root .recraft-topic-start { color: var(--rc-text); font-weight: 600; gap: 5px; }
 .recraft-topic-start .recraft-icon { --icon-size: 14px; color: var(--rc-muted); }
 .recraft-topic-confirm {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
   min-width: 0;
   min-height: 30px;
   color: var(--rc-text);
   font-size: var(--rc-small);
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .recraft-root button.recraft-topic-more { padding: 7px; margin-right: -8px; }
+
+/* Size for fingers follows the device, not the width of the pane: a narrow desktop pane keeps its compact rows. */
+@media (pointer: coarse) {
+  .recraft-topic-foot button { min-height: 44px; padding-block: 8px; }
+  .recraft-topic-stat, .recraft-topic-confirm { line-height: 44px; }
+  .recraft-root button.recraft-topic-more { min-width: 44px; padding: 12px; margin-right: -8px; }
+}
 
 
 .recraft-item {
@@ -411,6 +436,10 @@
   .recraft-tool span:not(.recraft-icon) { display: none; }
 }
 
+@container recraft (max-width: 480px) {
+  .recraft-topics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+
 @container recraft (max-width: 640px) {
   .recraft-stage { gap: 22px; padding-top: 16px; }
   .recraft-head nav button { padding-inline: 7px; font-size: var(--rc-small); }
@@ -429,14 +458,10 @@
   }
   .recraft-counts { gap: 0; margin-left: -5px; }
   .recraft-launch .recraft-counts button { gap: 3px; font-size: var(--rc-small); padding-inline: 4px; min-height: 40px; }
-  .recraft-topics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .recraft-topic-tools { flex: 1 1 100%; }
   .recraft-topic-tools .recraft-search { flex: 1; }
   .recraft-topic-tools .recraft-search input[type="search"] { width: 100%; min-width: 0; }
-  .recraft-topic { padding: 14px 10px 8px 16px; }
-  .recraft-topic-foot button { min-height: 44px; }
-  .recraft-topic-stat, .recraft-topic-confirm { min-height: 44px; }
-  .recraft-root button.recraft-topic-more { min-width: 44px; padding: 12px; margin-right: -8px; }
+  .recraft-topic { padding: 14px 12px 10px 14px; }
   .recraft-triage .recraft-actions > .recraft-row:not(form) { display: grid; grid-template-columns: 1fr 1fr; }
 }
 

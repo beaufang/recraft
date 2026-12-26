@@ -4,9 +4,7 @@ export interface MenuEntry {
   readonly title: string;
   readonly icon?: string;
   readonly warning?: boolean;
-  /** Information, not an action: shown but never clickable. */
-  readonly disabled?: boolean;
-  readonly onClick?: () => void;
+  readonly onClick: () => void;
 }
 
 /**
@@ -17,11 +15,9 @@ export function showMenu(anchor: HTMLElement, event: MouseEvent | undefined, ent
   const menu = new Menu();
   for (const entry of entries) {
     menu.addItem(item => {
-      item.setTitle(entry.title);
+      item.setTitle(entry.title).onClick(entry.onClick);
       if (entry.icon) item.setIcon(entry.icon);
       if (entry.warning) item.setWarning(true);
-      if (entry.disabled) item.setDisabled(true);
-      if (entry.onClick) item.onClick(entry.onClick);
     });
   }
   if (event && (event.clientX || event.clientY)) menu.showAtMouseEvent(event);

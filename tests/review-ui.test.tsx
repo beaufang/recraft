@@ -30,12 +30,10 @@ const { FakeMenu } = vi.hoisted(() => {
   interface FakeItem {
     title: string;
     warning: boolean;
-    disabled: boolean;
     click?: () => void;
     setTitle(title: string): FakeItem;
     setIcon(): FakeItem;
     setWarning(warning: boolean): FakeItem;
-    setDisabled(disabled: boolean): FakeItem;
     onClick(fn: () => void): FakeItem;
   }
   class FakeMenu {
@@ -44,11 +42,10 @@ const { FakeMenu } = vi.hoisted(() => {
     constructor() { FakeMenu.last = this; }
     addItem(cb: (item: FakeItem) => void) {
       const item: FakeItem = {
-        title: '', warning: false, disabled: false,
+        title: '', warning: false,
         setTitle(title) { this.title = title; return this; },
         setIcon() { return this; },
         setWarning(warning) { this.warning = warning; return this; },
-        setDisabled(disabled) { this.disabled = disabled; return this; },
         onClick(fn) { this.click = fn; return this; },
       };
       this.items.push(item);
@@ -318,37 +315,52 @@ describe('live review workspace', () => {
     expect([...topicCard('systems').querySelectorAll('button')].some(b => b.textContent === '浏览')).toBe(true);
   });
 
-  it('keeps what groups a topic off its face and offers nothing to press when nothing is due', async () => {
+  it('says what groups a topic on a line of its own and keeps one height with or without anything due', async () => {
     const later = new Date(2027, 0, 1).toISOString();
     const view = hub([
       card('a', { links: ['Plan'], tags: ['systems'], fsrs: review({ due: later }) }),
       card('b', { links: ['Plan'], tags: ['systems'], fsrs: review({ due: later }) }),
+      card('c', { tags: ['systems'] }),
     ]);
     await act(() => { view.show(); });
-    expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
-    const face = topicCard('Plan');
-    expect(face.querySelector('strong')?.textContent).toBe('Plan');
-    expect(face.querySelector('strong')?.title).toBe('来源笔记：[[Plan]]，含 #systems');
-    expect(face.querySelector('.recraft-topic-tag, .recraft-tag')).toBeNull();
-    expect(face.querySelector('.recraft-topic-stat')?.textContent).toBe('0 张待复习共 2 张');
-    expect(face.querySelector('.recraft-topic-total')?.textContent).toBe('共 2 张');
-    expect(face.querySelector('.recraft-topic-start')).toBeNull();
-    expect(face.textContent).not.toContain('今天不用复习');
-    await act(() => face.querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
-    expect(menuItem('来源笔记：[[Plan]]，含 #systems').disabled).toBe(true);
-    await act(() => [...face.querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
+    expect(root.querySelectorAll('.recraft-topic')).toHaveLength(2);
+    const idle = topicCard('Plan');
+    expect(idle.children).toHaveLength(3);
+    expect(idle.querySelector('strong')?.textContent).toBe('Plan');
+    expect(idle.querySelector('.recraft-topic-src')?.textContent).toBe('来源笔记');
+    expect(root.querySelector('.recraft-tag')).toBeNull();
+    expect(idle.querySelector('.recraft-topic-stat')?.textContent).toBe('0 张待复习共 2 张');
+    expect(idle.querySelector('.recraft-topic-total')?.textContent).toBe('共 2 张');
+    expect(idle.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(false);
+    expect(idle.querySelector('.recraft-topic-start')).toBeNull();
+    await act(() => [...idle.querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
     expect(view.navigate).toHaveBeenCalledWith('browse', { topic: 'link:Plan', status: 'active' });
+    const due = topicCard('systems');
+    expect(due.children).toHaveLength(3);
+    expect(due.querySelector('.recraft-topic-src')?.textContent).toBe('标签分组');
+    expect(due.querySelector('.recraft-topic-start')?.textContent).toBe('开始复习');
+    expect(due.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
+    expect([...due.querySelectorAll('button')].some(b => b.textContent === '浏览')).toBe(false);
+    // The face offers a start instead, so browsing stays one menu step away.
+    await act(() => due.querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
+    await act(() => { menuItem('浏览卡片').click!(); });
+    expect(view.navigate).toHaveBeenCalledWith('browse', { topic: 'tag:systems', status: 'active' });
+    // A tag held entirely by one note folds into that note and is named on its line.
+    const merged = hub([card('a', { links: ['Plan'], tags: ['systems'] })]);
+    await act(() => { merged.show(); });
+    expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
+    expect(topicCard('Plan').querySelector('.recraft-topic-src')?.textContent).toBe('来源笔记 · 含 #systems');
   });
 
-  it('explains a custom scope right after its name, because the name alone cannot', async () => {
+  it('explains a custom scope on the line under its name, because the name alone cannot', async () => {
     const view = hub([card('a', { links: ['Plan'], tags: ['systems'] })], [{
       id: 'scope-1', name: '面试准备', rule: { links: ['Plan'], tags: ['systems'] }, priority: 'normal', paused: false,
     }]);
     await act(() => { view.show(); });
     const face = topicCard('面试准备');
     expect(face.querySelector('strong')?.textContent).toBe('面试准备');
-    expect(face.querySelector('.recraft-topic-rule')?.textContent).toBe('[[Plan]] #systems');
-    expect(face.querySelector('strong')?.title).toBe('自定义范围：面试准备，含 [[Plan]] #systems');
+    expect(face.querySelector('.recraft-topic-src')?.textContent).toBe('自定义范围 · [[Plan]] #systems');
+    expect(face.children).toHaveLength(3);
     expect(face.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
     expect([...face.querySelectorAll('button')].some(b => b.textContent === '开始复习')).toBe(true);
   });
@@ -366,6 +378,7 @@ describe('live review workspace', () => {
     await act(() => { scoped.show(); });
     expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
     expect(topicCard('Plan').querySelector('strong')?.textContent).toBe('Plan');
+    expect(topicCard('Plan').querySelector('.recraft-topic-src')?.textContent).toBe('来源笔记 · 含 #systems');
     expect(topicCard('Plan').textContent).not.toContain('已保存');
     await act(() => topicCard('Plan').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
     expect(menuItem('保存为复习范围')).toBeUndefined();
@@ -769,7 +782,9 @@ describe('card gallery and list', () => {
       expect(tiles()).toHaveLength(count);
       await act(() => button('返回').click());
     }
-    await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
+    // A due topic offers a start on its face, so browsing goes through its menu.
+    await act(() => topicCard('systems').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
+    await act(() => { menuItem('浏览卡片').click!(); });
     await flush();
     expect(tiles()).toHaveLength(1);
     expect(root.querySelector<HTMLSelectElement>('select[aria-label="浏览主题"]')?.value).toBe('tag:systems');

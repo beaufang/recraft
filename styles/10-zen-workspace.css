@@ -296,16 +296,13 @@
   overflow: hidden;
 }
 
-/* Every topic card keeps the same four rows so neighbours line up:
-   name, what groups the cards, counts, then actions. */
+/* Two rows: the name, then what to do. The conclusion sits at the bottom, so neighbours line up. */
 .recraft-topic {
-  display: grid;
-  grid-template-rows: auto auto auto 1fr;
-  gap: 0 8px;
-  padding: 18px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
 }
-
-.recraft-topic.is-saved { border-color: color-mix(in srgb, var(--rc-sage) 38%, var(--rc-border)); }
 
 /* Only a focused scope earns a marker; normal priority stays quiet. */
 .recraft-topic.is-priority::before {
@@ -325,8 +322,8 @@
   font-size: var(--rc-body);
 }
 
-.recraft-topic-head strong { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recraft-topic-head .recraft-pill { margin-left: auto; }
+/* The name fills the head so the menu stays at the card's right edge. */
+.recraft-topic-head strong { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recraft-topic-head .recraft-pill.is-paused {
   color: var(--color-orange);
   background: color-mix(in srgb, var(--color-orange) 12%, var(--rc-bg));
@@ -338,10 +335,11 @@
   gap: 4px;
   min-width: 0;
   min-height: 20px;
-  margin-top: 4px;
+  margin-top: -6px;
   color: var(--rc-muted);
   font-size: var(--rc-small);
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .recraft-tag {
@@ -352,29 +350,41 @@
   text-overflow: ellipsis;
 }
 
+/* The conclusion row: counts on the left, actions on the right.
+   In a narrow card the actions wrap onto their own line instead of breaking mid-word. */
+.recraft-topic-foot { display: flex; align-items: flex-start; gap: 4px 8px; min-width: 0; margin-top: auto; }
 .recraft-topic-stat {
   display: flex;
-  align-items: baseline;
-  margin: 16px 0 0;
+  align-items: center;
+  min-height: 30px;
+  margin: 0;
   color: var(--rc-muted);
   font-size: var(--rc-small);
+  white-space: nowrap;
 }
 
 .recraft-topic-stat b { margin-right: 4px; color: var(--rc-text); font-size: 17px; font-weight: 600; }
-.recraft-topic-stat span { margin-left: auto; padding-left: 8px; }
-.recraft-topic.is-paused :is(.recraft-topic-head, .recraft-topic-sub, .recraft-topic-stat) { opacity: 0.6; }
+.recraft-topic-stat b.is-due { color: var(--rc-sage); }
+.recraft-topic-total { margin-left: 12px; }
+.recraft-topic-total::before { content: "·"; margin-right: 6px; }
+.recraft-topic.is-paused :is(.recraft-topic-head strong, .recraft-topic-stat) { opacity: 0.6; }
 
-.recraft-topic-foot { display: flex; align-items: center; align-self: end; margin-top: 8px; }
-.recraft-topic-foot button { min-height: 30px; padding-block: 4px; }
-.recraft-root .recraft-topic-start { margin-right: auto; color: var(--rc-text); font-weight: 600; gap: 5px; }
-.recraft-topic-start .recraft-icon { --icon-size: 14px; color: var(--rc-muted); }
-.recraft-topic-quiet { flex: 1; color: var(--rc-muted); font-size: var(--rc-small); }
-.recraft-topic-foot.is-confirming { flex-wrap: wrap; row-gap: 4px; }
-.recraft-topic-confirm { flex: 1 0 100%; min-width: 0; color: var(--rc-text); font-size: var(--rc-small); }
-/* A row-leading button takes back only its own padding, so its text sits on the rail like every other row.
-   Plain text has no padding to take back and stays where it is. */
-.recraft-root .recraft-topic-start { margin-left: -11px; }
+.recraft-topic-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
+.recraft-topic-foot button { min-height: 30px; padding-block: 4px; white-space: nowrap; }
+/* Whatever ends the actions takes back only its own padding, so its text sits on the card's right edge. */
+.recraft-topic-actions button:last-child { margin-right: -11px; }
 .recraft-root .recraft-topic-link { color: var(--rc-muted); }
+.recraft-root .recraft-topic-start { color: var(--rc-text); font-weight: 600; gap: 5px; }
+.recraft-topic-start .recraft-icon { --icon-size: 14px; color: var(--rc-muted); }
+.recraft-topic-confirm {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 30px;
+  color: var(--rc-text);
+  font-size: var(--rc-small);
+}
 .recraft-root button.recraft-topic-more { padding: 7px; margin-right: -8px; }
 
 
@@ -442,8 +452,9 @@
   .recraft-topic-tools { flex: 1 1 100%; }
   .recraft-topic-tools .recraft-search { flex: 1; }
   .recraft-topic-tools .recraft-search input[type="search"] { width: 100%; min-width: 0; }
-  .recraft-topic { padding: 16px 10px 8px 16px; }
+  .recraft-topic { padding: 14px 10px 8px 16px; }
   .recraft-topic-foot button { min-height: 44px; }
+  .recraft-topic-stat, .recraft-topic-confirm { min-height: 44px; }
   .recraft-root button.recraft-topic-more { min-width: 44px; padding: 12px; margin-right: -8px; }
   .recraft-triage .recraft-actions > .recraft-row:not(form) { display: grid; grid-template-columns: 1fr 1fr; }
 }

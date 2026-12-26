@@ -30,10 +30,12 @@ const { FakeMenu } = vi.hoisted(() => {
   interface FakeItem {
     title: string;
     warning: boolean;
+    disabled: boolean;
     click?: () => void;
     setTitle(title: string): FakeItem;
     setIcon(): FakeItem;
     setWarning(warning: boolean): FakeItem;
+    setDisabled(disabled: boolean): FakeItem;
     onClick(fn: () => void): FakeItem;
   }
   class FakeMenu {
@@ -42,10 +44,11 @@ const { FakeMenu } = vi.hoisted(() => {
     constructor() { FakeMenu.last = this; }
     addItem(cb: (item: FakeItem) => void) {
       const item: FakeItem = {
-        title: '', warning: false,
+        title: '', warning: false, disabled: false,
         setTitle(title) { this.title = title; return this; },
         setIcon() { return this; },
         setWarning(warning) { this.warning = warning; return this; },
+        setDisabled(disabled) { this.disabled = disabled; return this; },
         onClick(fn) { this.click = fn; return this; },
       };
       this.items.push(item);
@@ -311,11 +314,11 @@ describe('live review workspace', () => {
       label: '#systems', budget: { kind: 'minutes', limit: 5 }, scope: { kind: 'tag', tag: 'systems' },
     }));
     await act(() => { view.show({ vacationMode: true }); });
-    expect(topicCard('systems').textContent).toContain('假期中');
     expect(topicCard('systems').querySelector('.recraft-topic-start')).toBeNull();
+    expect([...topicCard('systems').querySelectorAll('button')].some(b => b.textContent === '浏览')).toBe(true);
   });
 
-  it('shows a tag as a chip on the note that holds all of its cards and keeps browsing when nothing is due', async () => {
+  it('keeps what groups a topic off its face and offers nothing to press when nothing is due', async () => {
     const later = new Date(2027, 0, 1).toISOString();
     const view = hub([
       card('a', { links: ['Plan'], tags: ['systems'], fsrs: review({ due: later }) }),
@@ -323,12 +326,30 @@ describe('live review workspace', () => {
     ]);
     await act(() => { view.show(); });
     expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
-    expect(topicCard('Plan').textContent).toContain('来源笔记');
-    expect(topicCard('Plan').querySelector('.recraft-tag')?.textContent).toBe('#systems');
-    expect(topicCard('Plan').querySelector('.recraft-topic-stat')?.textContent).toBe('0 张待复习共 2 张');
-    expect(topicCard('Plan').textContent).toContain('今天不用复习');
-    await act(() => [...topicCard('Plan').querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
+    const face = topicCard('Plan');
+    expect(face.querySelector('strong')?.textContent).toBe('Plan');
+    expect(face.querySelector('strong')?.title).toBe('来源笔记：[[Plan]]，含 #systems');
+    expect(face.querySelector('.recraft-topic-tag, .recraft-tag')).toBeNull();
+    expect(face.querySelector('.recraft-topic-stat')?.textContent).toBe('0 张待复习共 2 张');
+    expect(face.querySelector('.recraft-topic-total')?.textContent).toBe('共 2 张');
+    expect(face.querySelector('.recraft-topic-start')).toBeNull();
+    expect(face.textContent).not.toContain('今天不用复习');
+    await act(() => face.querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
+    expect(menuItem('来源笔记：[[Plan]]，含 #systems').disabled).toBe(true);
+    await act(() => [...face.querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
     expect(view.navigate).toHaveBeenCalledWith('browse', { topic: 'link:Plan', status: 'active' });
+  });
+
+  it('explains a custom scope under its name, because the name alone cannot', async () => {
+    const view = hub([card('a', { links: ['Plan'], tags: ['systems'] })], [{
+      id: 'scope-1', name: '面试准备', rule: { links: ['Plan'], tags: ['systems'] }, priority: 'normal', paused: false,
+    }]);
+    await act(() => { view.show(); });
+    const face = topicCard('面试准备');
+    expect(face.querySelector('strong')?.textContent).toBe('面试准备');
+    expect(face.querySelector('.recraft-topic-sub')?.textContent).toBe('自定义范围[[Plan]]#systems');
+    expect(face.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
+    expect([...face.querySelectorAll('button')].some(b => b.textContent === '开始复习')).toBe(true);
   });
 
   it('saves a topic in place instead of adding a duplicate card, then pauses and resumes it', async () => {
@@ -343,7 +364,8 @@ describe('live review workspace', () => {
     const scoped = hub(cards, savedScopes);
     await act(() => { scoped.show(); });
     expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
-    expect(topicCard('Plan').textContent).toContain('已保存');
+    expect(topicCard('Plan').querySelector('strong')?.textContent).toBe('Plan');
+    expect(topicCard('Plan').textContent).not.toContain('已保存');
     await act(() => topicCard('Plan').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
     expect(menuItem('保存为复习范围')).toBeUndefined();
     expect(menuItem('删除范围').warning).toBe(true);

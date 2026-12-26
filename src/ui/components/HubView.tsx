@@ -63,6 +63,31 @@ function topicName(topic: TopicSummary): string {
   return topic.origin === 'link' ? '[[' + topic.label + ']]' : '#' + topic.label;
 }
 
+/** A saved scope built on more than one thing writes each part the way it would be linked. */
+function scopeRuleParts(rule: SavedScope['rule']): string[] {
+  return [
+    ...(rule.links ?? []).map(link => '[[' + link + ']]'),
+    ...(rule.tags ?? []).map(tag => '#' + tag),
+    ...(rule.pathPrefixes ?? []),
+    ...Object.entries(rule.properties ?? {}).map(([key, value]) => key + ': ' + String(value)),
+  ];
+}
+
+/**
+ * What groups a topic's cards. It rarely changes, so it stays off the card's face:
+ * the name carries it as a tooltip, and the menu repeats it for touch.
+ */
+function topicSource(topic: TopicSummary, saved: SavedScope | undefined): string {
+  const detail = saved && topic.origin === 'custom' ? scopeRuleParts(saved.rule)
+    : topic.mergedTags?.map(tag => '#' + tag) ?? [];
+  return origins[topic.origin] + '：' + topicName(topic) + (detail.length ? '，含 ' + detail.join(' ') : '');
+}
+
+/** The face shows a name, not link syntax; the brackets and the hash live on in the tooltip. */
+function bareName(label: string): string {
+  return label.replace(/^\[\[(.*)\]\]$/, '$1').replace(/^#/, '');
+}
+
 function Dashboard({ cards, host, settings, start, editScope, reschedule, identity, navigate }: Props) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -172,37 +197,16 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
           });
           const setPaused = (paused: boolean) => replace(savedScopes.map(item =>
             item.id === topic.id ? { ...item, paused } : item));
+          const source = topicSource(topic, saved);
           return <article key={topic.kind + ':' + topic.id}
-            class={'recraft-topic' + (saved ? ' is-saved' : '') + (topic.paused ? ' is-paused' : '')
+            class={'recraft-topic' + (topic.paused ? ' is-paused' : '')
               + (topic.priority === 'high' ? ' is-priority' : '')}>
             <div class="recraft-topic-head">
-              <strong>{topic.label}</strong>
-              {saved && <span class="recraft-pill">已保存</span>}
+              <strong title={source}>{bareName(topic.label)}</strong>
               {topic.paused && <span class="recraft-pill is-paused">已暂停</span>}
-            </div>
-            <div class="recraft-topic-sub">
-              <span>{origins[topic.origin]}</span>
-              {topic.mergedTags?.map(tag => <span class="recraft-tag" key={tag}>#{tag}</span>)}
-            </div>
-            <p class="recraft-topic-stat"><b>{due}</b> 张待复习<span>共 {topic.activeCount} 张</span></p>
-            <div class={'recraft-topic-foot' + (deleting === topic.id ? ' is-confirming' : '')}>
-              {deleting === topic.id ? <>
-                <span class="recraft-topic-confirm">删除「{topic.label}」？</span>
-                <button onClick={() => { replace(savedScopes.filter(item => item.id !== topic.id)); setDeleting(undefined); }}>
-                  确认删除
-                </button>
-                <button onClick={() => setDeleting(undefined)}>取消</button>
-              </> : <>
-                {vacation ? <span class="recraft-topic-quiet">假期中</span>
-                  : topic.paused ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>
-                    恢复复习<Icon name="arrow-right" /></button>
-                  : due ? <button class="recraft-topic-start"
-                    onClick={() => start({ label: topicName(topic), budget, scope: topicScope(topic) })}>
-                    开始复习<Icon name="arrow-right" /></button>
-                  : <span class="recraft-topic-quiet">今天不用复习</span>}
-                <button class="recraft-topic-link" onClick={browse}>浏览</button>
-                <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
-                  onClick={event => showMenu(event.currentTarget, event, saved ? [
+              <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
+                onClick={event => showMenu(event.currentTarget, event, [{ title: source, disabled: true },
+                  ...(saved ? [
                     { title: topic.paused ? '恢复范围' : '暂停范围', icon: topic.paused ? 'play' : 'pause',
                       onClick: () => setPaused(!topic.paused) },
                     { title: '编辑', icon: 'pencil-line', onClick: () => editScope(saved) },
@@ -214,7 +218,35 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                       rule: topic.origin === 'link' ? { links: [topic.label] } : { tags: [topic.label] },
                       priority: 'normal', paused: false,
                     }]),
-                  }])}><Icon name="ellipsis" /></button>
+                  }]),
+                ])}><Icon name="ellipsis" /></button>
+            </div>
+            {/* Only a custom scope explains itself: its name alone cannot say what it holds. */}
+            {saved && topic.origin === 'custom' && <div class="recraft-topic-sub">
+              <span>{origins.custom}</span>
+              {scopeRuleParts(saved.rule).map(part => <span class="recraft-tag" key={part}>{part}</span>)}
+            </div>}
+            <div class={'recraft-topic-foot' + (deleting === topic.id ? ' is-confirming' : '')}>
+              {deleting === topic.id ? <>
+                <span class="recraft-topic-confirm">删除「{topic.label}」？</span>
+                <div class="recraft-topic-actions">
+                  <button onClick={() => { replace(savedScopes.filter(item => item.id !== topic.id)); setDeleting(undefined); }}>
+                    确认删除
+                  </button>
+                  <button onClick={() => setDeleting(undefined)}>取消</button>
+                </div>
+              </> : <>
+                <p class="recraft-topic-stat"><b class={due ? 'is-due' : undefined}>{due}</b> 张待复习
+                  <span class="recraft-topic-total">共 {topic.activeCount} 张</span></p>
+                <div class="recraft-topic-actions">
+                  <button class="recraft-topic-link" onClick={browse}>浏览</button>
+                  {/* An idle topic says so with its zero and offers nothing to press; only a due count earns an action. */}
+                  {!vacation && (topic.paused
+                    ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>恢复复习<Icon name="arrow-right" /></button>
+                    : due ? <button class="recraft-topic-start"
+                      onClick={() => start({ label: topicName(topic), budget, scope: topicScope(topic) })}>
+                      开始复习<Icon name="arrow-right" /></button> : null)}
+                </div>
               </>}
             </div>
           </article>;

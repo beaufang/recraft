@@ -99,10 +99,6 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
           <Icon name={descending ? 'arrow-down' : 'arrow-up'} />
         </button>
       </div>
-      {single && current && <button class="recraft-outline recraft-original" aria-keyshortcuts="O"
-        onClick={openOriginal}>
-        <Icon name="file-text" />查看原文<kbd>O</kbd>
-      </button>}
       {filtering && <div class="recraft-row recraft-filters-browse recraft-filter-panel">
         <div class="recraft-select">
           <select aria-label="浏览主题" value={scope ? topic : ''} onChange={e => {
@@ -184,8 +180,13 @@ function BrowseCard(props: WorkspaceProps & {
       if (Math.abs(dx) >= 60 && Math.abs(dx) > 1.6 * Math.abs(dy)) move(dx < 0 ? 1 : -1);
     }}>
       <article class="recraft-reading">
-        <div class="recraft-caption recraft-meta" aria-live="polite">
-          {index + 1} / {count}<span>{statuses[card.status]}</span>
+        <div class="recraft-meta-row">
+          <div class="recraft-caption recraft-meta" aria-live="polite">
+            {index + 1} / {count}<span>{statuses[card.status]}</span>
+          </div>
+          <button class="recraft-outline recraft-original" aria-keyshortcuts="O" onClick={props.openOriginal}>
+            <Icon name="file-text" />查看原文<kbd>O</kbd>
+          </button>
         </div>
         {parsed ? <>
           <MarkdownBlock {...block} markdown={parsed.question} className="recraft-question" />

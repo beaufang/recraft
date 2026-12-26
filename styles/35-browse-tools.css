@@ -17,6 +17,16 @@
   flex-shrink: 0;
 }
 
+.recraft-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.recraft-meta-row .recraft-meta { margin-bottom: 0; }
+
 .recraft-browser .recraft-search input[type="search"] {
   background: var(--rc-soft);
   color: var(--rc-text);
@@ -62,7 +72,6 @@
   .recraft-browser .recraft-search { flex: 1; }
   .recraft-browser .recraft-search input[type="search"] { width: 100%; min-width: 0; }
   .recraft-browser .recraft-sort { flex: none; }
-  .recraft-browser button.recraft-original { margin-left: auto; }
 }
 
 @container recraft (max-width: 640px) {

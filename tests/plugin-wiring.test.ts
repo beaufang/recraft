@@ -119,7 +119,7 @@ describe('plugin host', () => {
     try {
       const { host, diskFm, input } = await setup();
       const first = await host.submitReview(input);
-      expect(first?.intervalLabel).toBe('10m');
+      expect(first?.interval).toEqual({ amount: 10, unit: 'minute' });
       expect(diskFm).toMatchObject({ sr_state: 'learning', sr_learning_step: 1, sr_reps: 1 });
       const fresh = await setup({ initial: diskFm });
       const pool = () => sessionPool(fresh.host.getCards(), fresh.host.getSettings(), { kind: 'all' },

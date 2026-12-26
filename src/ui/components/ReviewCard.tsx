@@ -4,6 +4,7 @@ import {
   isSameFsrsState, previewReview, resolveCardPolicy, type CardRecord,
   type CardStatus, type ReviewGrade, type ReviewOutcome,
 } from '../../core';
+import { formatInterval } from '../format';
 import { makeKeyPointKeys } from '../session';
 import type { WorkspaceProps } from '../host';
 import { ContextFacts } from './ContextFacts';
@@ -210,8 +211,7 @@ export function ReviewCard(props: Props) {
             {parsed && preview && <div class="recraft-ratings">
               {grades.map(value => <button key={value} disabled={!canRate} onClick={() => grade(value)}>
                 <span><kbd>{value}</kbd>{gradeNames[value]}</span>
-                <small>{preview[value].intervalLabel.replace(/mo$/, ' 个月').replace(/m$/, ' 分钟')
-                  .replace(/h$/, ' 小时').replace(/d$/, ' 天').replace(/y$/, ' 年')}</small>
+                <small>{formatInterval(preview[value].interval)}</small>
               </button>)}
             </div>}
           </>}

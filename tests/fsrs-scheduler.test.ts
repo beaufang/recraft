@@ -6,6 +6,7 @@ import {
   isCardDue,
   isCardOverdue,
   previewReview,
+  splitInterval,
   type FsrsCardState,
 } from '../src/core';
 import { review } from './core-fixtures';
@@ -111,5 +112,19 @@ describe('fsrs-scheduler (FSRS-6)', () => {
     };
     expect(isCardDue(learningInTenMin, morning, 4)).toBe(false);
     expect(isCardDue(learningInTenMin, new Date(2026, 11, 26, 8, 41, 0), 4)).toBe(true);
+  });
+});
+
+describe('splitInterval', () => {
+  const from = new Date(2026, 11, 26, 8, 0, 0);
+  const at = (minutes: number) => new Date(from.getTime() + minutes * 60_000);
+
+  it('picks the largest unit that keeps the amount readable', () => {
+    expect(splitInterval(from, at(0))).toEqual({ amount: 1, unit: 'minute' });
+    expect(splitInterval(from, at(45))).toEqual({ amount: 45, unit: 'minute' });
+    expect(splitInterval(from, at(3 * 60))).toEqual({ amount: 3, unit: 'hour' });
+    expect(splitInterval(from, at(20 * 1440))).toEqual({ amount: 20, unit: 'day' });
+    expect(splitInterval(from, at(45 * 1440))).toEqual({ amount: 1.5, unit: 'month' });
+    expect(splitInterval(from, at(400 * 1440))).toEqual({ amount: 1.1, unit: 'year' });
   });
 });

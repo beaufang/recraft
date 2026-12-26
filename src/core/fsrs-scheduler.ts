@@ -53,12 +53,20 @@ export interface SchedulerOptions {
   readonly leechStep?: number;
 }
 
+export type IntervalUnit = 'minute' | 'hour' | 'day' | 'month' | 'year';
+
+/** The time until a card is due again, split so each surface can phrase it in its own words. */
+export interface Interval {
+  readonly amount: number;
+  readonly unit: IntervalUnit;
+}
+
 export interface ReviewOutcome {
   readonly grade: ReviewGrade;
   readonly nextState: FsrsCardState;
   readonly elapsedDays: number;
   readonly scheduledDays: number;
-  readonly intervalLabel: string;
+  readonly interval: Interval;
   readonly isLeech: boolean;
 }
 
@@ -158,26 +166,16 @@ export function isSameFsrsState(a: FsrsCardState | null, b: FsrsCardState | null
     && (a.learningStep ?? 0) === (b.learningStep ?? 0);
 }
 
-export function formatIntervalLabel(from: Date, to: Date): string {
+export function splitInterval(from: Date, to: Date): Interval {
   const diffMs = Math.max(0, to.getTime() - from.getTime());
   const minutes = Math.round(diffMs / 60_000);
-  if (minutes < 60) {
-    return `${Math.max(1, minutes)}m`;
-  }
+  if (minutes < 60) return { amount: Math.max(1, minutes), unit: 'minute' };
   const hours = Math.round(diffMs / 3_600_000);
-  if (hours < 24) {
-    return `${hours}h`;
-  }
+  if (hours < 24) return { amount: hours, unit: 'hour' };
   const days = Math.round(diffMs / 86_400_000);
-  if (days < 30) {
-    return `${days}d`;
-  }
-  if (days < 365) {
-    const months = Math.round((days / 30) * 10) / 10;
-    return `${months}mo`;
-  }
-  const years = Math.round((days / 365) * 10) / 10;
-  return `${years}y`;
+  if (days < 30) return { amount: days, unit: 'day' };
+  if (days < 365) return { amount: Math.round((days / 30) * 10) / 10, unit: 'month' };
+  return { amount: Math.round((days / 365) * 10) / 10, unit: 'year' };
 }
 
 function buildScheduler(options: SchedulerOptions = {}) {
@@ -264,7 +262,7 @@ function buildOutcome(
     nextState,
     elapsedDays: roundMetric(elapsedDays),
     scheduledDays: roundMetric(card.scheduledDays),
-    intervalLabel: formatIntervalLabel(now, card.dueAt),
+    interval: splitInterval(now, card.dueAt),
     isLeech,
   };
 }

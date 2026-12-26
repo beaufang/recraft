@@ -167,7 +167,7 @@ function BrowseCard(props: WorkspaceProps & {
     return true;
   });
 
-  return <div class={'recraft-review ' + (revealed ? 'is-revealed' : 'is-recalling')}>
+  return <div class={'recraft-review is-browsing ' + (revealed ? 'is-revealed' : 'is-recalling')}>
     <div class="recraft-canvas" onTouchStart={event => {
       const start = event.touches[0];
       const target = event.target as Node;

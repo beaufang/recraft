@@ -71,11 +71,19 @@
     justify-content: center;
     padding-bottom: clamp(24px, 8vh, 96px);
   }
+
+  /* Browsing reads in place: the question stays where it is when the answer opens below. */
+  .recraft-browser .recraft-review.is-browsing { justify-content: flex-start; }
   .recraft-browser .recraft-canvas { flex: 0 1 auto; }
   .recraft-browser .recraft-browse-actions { padding-top: 4px; }
 }
 .recraft-browser .recraft-reading { margin-block: auto; padding-block: 32px; }
 .recraft-browser .is-revealed .recraft-reading { margin-top: 0; }
+.recraft-browser .is-browsing .recraft-reading { margin-block: 0; text-align: start; }
+.recraft-browser .is-browsing.is-recalling .recraft-reading { width: min(100%, var(--rc-column)); }
+.recraft-browser .is-browsing.is-recalling .recraft-question { font-size: clamp(20px, 2.5cqi, 24px); text-wrap: pretty; }
+.recraft-browser .is-browsing.is-recalling .recraft-meta { justify-content: flex-start; }
+.recraft-browser .is-browsing .recraft-hint { margin-left: 0; }
 .recraft-browser .recraft-browse-actions {
   display: grid;
   grid-template-columns: 1fr 1.6fr 1fr;

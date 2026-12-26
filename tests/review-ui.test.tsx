@@ -482,6 +482,18 @@ describe('quick browsing', () => {
     expect(submitReview).not.toHaveBeenCalled();
   });
 
+  it('keeps the question in place while a single card is revealed', async () => {
+    const { props } = fixture();
+    await act(async () => {
+      render(<BrowseView {...props} cards={[card('Steady')]} host={props.host} home={vi.fn()} />, root);
+    });
+    await act(async () => { await Promise.resolve(); });
+    await act(() => button('单卡').click());
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector('.recraft-review')?.className).toBe('recraft-review is-browsing is-recalling');
+    await act(() => button('显示答案').click());
+    expect(root.querySelector('.recraft-review')?.className).toBe('recraft-review is-browsing is-revealed');
+  });
   it('browses future, paused and draft cards under vacation without scheduling or writing', async () => {
     const { props, submitReview, readCardMarkdown } = fixture();
     const updateCardStatus = vi.fn();

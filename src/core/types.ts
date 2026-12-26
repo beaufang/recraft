@@ -155,6 +155,10 @@ export interface ReviewLogEntry {
 export interface RecraftSettings {
   readonly excludedFolders: readonly string[];
   readonly defaultCardFolder: string;
+  readonly cardTemplate: 'simple' | 'layered';
+  readonly defaultCardStatus: 'active' | 'draft';
+  readonly inheritSourceMetadata: boolean;
+  readonly linkSource: boolean;
   readonly desiredRetention: number;
   readonly maximumInterval: number;
   readonly enableFuzz: boolean;
@@ -183,6 +187,10 @@ export const DEFAULT_HEADING_ALIASES: HeadingAliases = {
 export const DEFAULT_SETTINGS: RecraftSettings = {
   excludedFolders: ['Private', 'Templates'],
   defaultCardFolder: 'Cards',
+  cardTemplate: 'simple',
+  defaultCardStatus: 'active',
+  inheritSourceMetadata: true,
+  linkSource: true,
   desiredRetention: 0.9,
   maximumInterval: 36500,
   enableFuzz: true,

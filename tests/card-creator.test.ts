@@ -2,7 +2,7 @@ import type { App, TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, parseCardMarkdown } from '../src/core';
 import {
-  buildAtomicCardMarkdown, createAtomicCardFile, extractSourceNoteMetadata, sanitizeCardFilename,
+  buildAtomicCardMarkdown, createAtomicCardFile, createTemplateCard, extractSourceNoteMetadata, sanitizeCardFilename,
 } from '../src/obsidian/card-creator';
 
 const draft = { question: ' Why? ', answer: ' Because. ', created: '2026-12-25' };
@@ -156,4 +156,35 @@ describe('atomic card creation', () => {
       expect(vault.create).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('native editor templates', () => {
+  it('keeps selected text on the back even before a question is typed', async () => {
+    const { app, vault } = mockVault();
+    await createTemplateCard(app, DEFAULT_SETTINGS, '## 问题\nsecret');
+    const [path, content] = vault.create.mock.calls[0]!;
+    expect(path).toMatch(/^Cards\/闪卡 \d{8}-\d{6}\.md$/);
+    expect(content).toContain('sr_status: active');
+    expect(content).toContain('## 问题\n\n\n---\n\n## 答案');
+    expect(parse(content).question).toBe('Missing');
+    expect(parse(content.replace('## 问题\n', '## 问题\nWhy?')).question).toBe('Why?');
+    expect(parse(content).sections[0]?.content).toBe('secret');
+  });
+
+  it('uses the configured template, status, source policy and heading aliases', async () => {
+    const { app, vault } = mockVault();
+    Object.assign(app, { metadataCache: { getFileCache: () => ({ frontmatter: { tags: ['Work'] } }) } });
+    const source = { basename: 'Source', path: 'Source.md' } as TFile;
+    const settings = { ...DEFAULT_SETTINGS, cardTemplate: 'layered' as const, defaultCardStatus: 'draft' as const,
+      headingAliases: { question: ['Q'], hint: ['Clue'], keyPoints: ['Checklist'], answer: ['A'] } };
+    await createTemplateCard(app, settings, 'Answer', source);
+    const body = vault.create.mock.calls[0]![1];
+    for (const line of ['sr_status: draft', '## Q', '## Clue', '## Checklist', '## A\nAnswer', '[[Source]]', '"Work"']) {
+      expect(body).toContain(line);
+    }
+    await createTemplateCard(app, { ...settings, linkSource: false, inheritSourceMetadata: false }, 'A', source);
+    expect(vault.create.mock.calls[1]![1]).not.toMatch(/tags:|Source/);
+    await expect(createTemplateCard(app, settings, 'A', { path: 'Private/Q.md' } as TFile)).rejects.toThrow();
+    expect(vault.create).toHaveBeenCalledTimes(2);
+  });
 });

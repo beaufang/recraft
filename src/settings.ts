@@ -125,6 +125,10 @@ export function mergeSettings(raw: unknown): RecraftSettings {
     excludedFolders: folders.length || (Array.isArray(source.excludedFolders) && !source.excludedFolders.length)
       ? folders : defaults.excludedFolders,
     defaultCardFolder: trimmed(source.defaultCardFolder) || defaults.defaultCardFolder,
+    cardTemplate: source.cardTemplate === 'layered' ? 'layered' : 'simple',
+    defaultCardStatus: source.defaultCardStatus === 'draft' ? 'draft' : 'active',
+    inheritSourceMetadata: source.inheritSourceMetadata !== false,
+    linkSource: source.linkSource !== false,
     desiredRetention: numeric('desiredRetention'),
     maximumInterval: numeric('maximumInterval'),
     enableFuzz: typeof source.enableFuzz === 'boolean' ? source.enableFuzz : defaults.enableFuzz,
@@ -224,8 +228,28 @@ export class RecraftSettingTab extends PluginSettingTab {
       group('Discovery & privacy',
         field('Excluded folders', 'Comma-separated vault paths to ignore.',
           () => plugin.settings.excludedFolders.join(', '), input => ({ excludedFolders: strings(input.split(',')) })),
-        field('Default folder for new cards', 'Destination for cards created from a selection.',
+      ),
+      group('新建卡片',
+        field('默认保存目录', '使用库内相对路径，例如 Cards。新卡会直接在原生编辑器打开。',
           () => plugin.settings.defaultCardFolder, input => ({ defaultCardFolder: input })),
+        row('笔记模板', '划词创建时，选中文字会填入答案。', setting => {
+          setting.addDropdown(control => control.addOptions({ simple: '问题与答案', layered: '问题、提示、要点与答案' })
+            .setValue(plugin.settings.cardTemplate).onChange(async input => {
+              const cardTemplate = input === 'layered' ? 'layered' : 'simple';
+              if (!await plugin.updateSettings({ cardTemplate })) control.setValue(plugin.settings.cardTemplate);
+            }));
+        }),
+        row('初始状态', '草稿可在审阅后加入复习。', setting => {
+          setting.addDropdown(control => control.addOptions({ active: '直接加入复习', draft: '先存为草稿' })
+            .setValue(plugin.settings.defaultCardStatus).onChange(async input => {
+              const defaultCardStatus = input === 'draft' ? 'draft' : 'active';
+              if (!await plugin.updateSettings({ defaultCardStatus })) control.setValue(plugin.settings.defaultCardStatus);
+            }));
+        }),
+        toggle('继承分类和标签', '划词制卡时沿用来源笔记的 categories 和 tags。',
+          () => plugin.settings.inheritSourceMetadata, inheritSourceMetadata => ({ inheritSourceMetadata })),
+        toggle('附加来源链接', '划词制卡时在答案末尾添加来源笔记双链。',
+          () => plugin.settings.linkSource, linkSource => ({ linkSource })),
       ),
       group('FSRS-6 scheduling',
         numberField('desiredRetention', 'Global desired retention', 'Target recall probability from 0.70 to 0.97.'),

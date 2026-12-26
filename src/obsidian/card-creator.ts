@@ -4,6 +4,7 @@ import { isExcludedVaultPath, normalizeVaultPath } from './paths';
 
 export interface AtomicCardDraft {
   readonly question: string;
+  readonly template?: Pick<RecraftSettings, 'cardTemplate' | 'headingAliases'>;
   readonly questionHeading?: string;
   readonly answer: string;
   readonly hint?: string;
@@ -41,7 +42,7 @@ export function buildAtomicCardMarkdown(
   const answer = draft.answer.trim();
   const heading = questionHeading?.trim() || '问题';
   const questions = [...DEFAULT_HEADING_ALIASES.question, heading, ...aliases];
-  const explicit = multiline || Boolean(hint) || points.length > 0
+  const explicit = !!draft.template || multiline || Boolean(hint) || points.length > 0
     || [answer, hint, ...points].some(text => text && containsQuestionBoundary(text, questions));
   const created = draft.created?.trim() || new Date().toISOString();
   const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_status: ' + (draft.status ?? 'draft')];
@@ -54,9 +55,16 @@ export function buildAtomicCardMarkdown(
     [...yaml, '---'].join('\n'),
     explicit ? '## ' + heading + '\n' + demoteQuestionHeadings(question) + '\n\n---' : '# ' + question,
   ];
+  if (draft.template) {
+    const { cardTemplate, headingAliases } = draft.template;
+    if (cardTemplate === 'layered') {
+      blocks.push('## ' + headingAliases.hint[0] + '\n', '## ' + headingAliases.keyPoints[0] + '\n');
+    }
+    blocks.push('## ' + headingAliases.answer[0] + '\n' + answer);
+  }
   if (hint) blocks.push('## 提示\n' + hint);
   if (points.length) blocks.push('## 要点\n' + points.map(point => '- ' + point).join('\n'));
-  if (answer) blocks.push(explicit || hint || points.length ? '## 解析\n' + answer : answer);
+  if (answer && !draft.template) blocks.push(explicit || hint || points.length ? '## 解析\n' + answer : answer);
   if (draft.sourceTitle?.trim()) blocks.push('来源：[[' + draft.sourceTitle.trim() + ']]');
   return blocks.join('\n\n') + '\n';
 }
@@ -98,4 +106,24 @@ export async function createAtomicCardFile(
   const questions = settings.headingAliases.question;
   const heading = input.questionHeading || questions[0] || '问题';
   return app.vault.create(path, buildAtomicCardMarkdown(input, heading, questions));
+}
+
+export async function createTemplateCard(
+  app: App, settings: RecraftSettings, selection = '', sourceFile: TFile | null = null,
+): Promise<TFile> {
+  if (sourceFile && isExcludedVaultPath(sourceFile.path, settings.excludedFolders)) {
+    throw new Error('来源位于排除目录，未提取内容。');
+  }
+  const source = extractSourceNoteMetadata(app, sourceFile);
+  const now = new Date();
+  const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(n => String(n).padStart(2, '0')).join('');
+  return createAtomicCardFile(app, settings, {
+    title: '闪卡 ' + stamp.slice(0, 8) + '-' + stamp.slice(8),
+    created: now.toISOString(), template: settings, status: settings.defaultCardStatus,
+    question: '', answer: selection,
+    categories: settings.inheritSourceMetadata ? source.categories : [],
+    tags: settings.inheritSourceMetadata ? source.tags : [],
+    sourceTitle: settings.linkSource ? source.sourceTitle : null,
+  });
 }

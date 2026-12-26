@@ -4,14 +4,14 @@ import {
   type CardRecord, type CardStatus, type RecraftSettings, type ReschedulePlan, type ReviewOutcome,
 } from './core';
 import {
-  buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard,
+  buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
   extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, resolveInternalLink,
   type ExpectedCardStatus, readCardRecord, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
   ReviewLogStore, scanVaultCards, writeCardDueDate, writeCardStatus,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
-  CreateCardModal, RECRAFT_VIEW_TYPE, RecraftView, type NavigationRequest, type RecraftViewHost,
+  RECRAFT_VIEW_TYPE, RecraftView, type NavigationRequest, type RecraftViewHost,
   type SubmitReviewInput, type WorkspaceTab,
 } from './ui';
 
@@ -75,6 +75,7 @@ export default class RecraftPlugin extends Plugin {
     navigate('open-workspace', 'Open review workspace');
     navigate('smooth-reschedule', 'Preview smooth rescheduling', 'hub', 'reschedule');
     navigate('create-saved-scope', 'Create saved review scope', 'hub', 'scope');
+    navigate('browse-cards', 'Browse cards without scheduling', 'browse');
     navigate('start-review', 'Start global review', 'review');
     navigate('review-drafts', 'Review draft cards', 'drafts');
     navigate('open-rewrite-queue', 'Open revision queue', 'rewrite');
@@ -154,7 +155,7 @@ export default class RecraftPlugin extends Plugin {
         else await this.openNote(dest, leaf, false, extractLinkSubpath(href));
       },
       openContextNote: path => this.openNote(path, leaf, false),
-      openCreateCardModal: () => this.createCard(),
+      createCard: () => this.createCard(),
       copyAiSpec: () => this.copyAiSpec(),
     };
   }
@@ -185,8 +186,29 @@ export default class RecraftPlugin extends Plugin {
       new Notice('来源位于排除目录，未提取内容。');
       return;
     }
-    new CreateCardModal(this.app, { settings: this.settings, initialSelection, sourceFile,
-      onCreated: file => this.refreshFile(file) }).open();
+    if (this.creating) return;
+    this.creating = true;
+    void this.openTemplate(initialSelection, sourceFile).finally(() => { this.creating = false; });
+  }
+
+  private creating = false;
+
+  private async openTemplate(selection?: string, source?: TFile | null): Promise<void> {
+    let created: TFile | undefined;
+    try {
+      const settings = this.settings;
+      created = await createTemplateCard(this.app, settings, selection, source);
+      const leaf = this.app.workspace.getLeaf('tab');
+      await leaf.openFile(created, { active: true, state: { mode: 'source' } });
+      if (!(leaf.view instanceof MarkdownView) || leaf.view.file !== created) return;
+      const editor = leaf.view.editor;
+      const line = editor.getValue().split('\n').indexOf('## ' + settings.headingAliases.question[0]);
+      if (line >= 0) editor.setCursor({ line: line + 1, ch: 0 });
+      editor.focus();
+    } catch (error) {
+      new Notice(created ? '卡片已创建，请手动打开 ' + created.path
+        : '未能创建卡片。' + (error instanceof Error ? error.message : String(error)));
+    }
   }
 
   private async copyAiSpec(): Promise<void> {

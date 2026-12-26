@@ -33,8 +33,7 @@
   --icon-stroke: 1.75px;
 }
 
-.recraft-root button,
-.modal.recraft-create button {
+.recraft-root button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -53,22 +52,19 @@
   transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
 }
 
-.recraft-root button.recraft-outline,
-.modal.recraft-create button {
+.recraft-root button.recraft-outline {
   border-color: var(--rc-border);
   color: var(--rc-text);
   background: var(--rc-bg);
 }
 
 .recraft-root button:is(:hover, :focus-visible):enabled,
-.recraft-root button[aria-pressed="true"],
-.modal.recraft-create button:hover {
+.recraft-root button[aria-pressed="true"] {
   color: var(--rc-text);
   background: var(--rc-hover);
 }
 
-.recraft-root button.mod-cta,
-.modal.recraft-create button.mod-cta {
+.recraft-root button.mod-cta {
   color: var(--rc-bg);
   background: var(--rc-ink);
   padding: 10px 18px;
@@ -76,8 +72,7 @@
   font-weight: 600;
 }
 
-.recraft-root button.mod-cta:is(:hover, :focus-visible):enabled,
-.modal.recraft-create button.mod-cta:hover {
+.recraft-root button.mod-cta:is(:hover, :focus-visible):enabled {
   background: var(--rc-text);
   color: var(--rc-bg);
 }
@@ -344,7 +339,14 @@
   .recraft-launch { padding: 14px 18px 20px; }
   .recraft-start { margin-top: 20px; }
   .recraft-switch, .recraft-start button.mod-cta { width: 100%; }
-  .recraft-switch button { padding-inline: 2px; flex: 1; font-size: var(--font-ui-smaller); min-height: 38px; }
+  .recraft-root .recraft-launch .recraft-switch button {
+    min-width: 0;
+    padding-inline: 1px;
+    flex: 1;
+    font-size: min(var(--font-ui-smaller), 3.25cqi);
+    min-height: 40px;
+    white-space: nowrap;
+  }
   .recraft-counts { gap: 9px; font-size: var(--rc-small); }
   .recraft-counts span + span::before { margin-inline-end: 9px; }
   .recraft-topics, .recraft-inboxes { grid-template-columns: minmax(0, 1fr); gap: 10px; }

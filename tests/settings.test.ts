@@ -28,6 +28,7 @@ describe('mergeSettings', () => {
       headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
     });
     expect(settings).toEqual({
+      cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,
       excludedFolders: ['Secret'], defaultCardFolder: 'My cards', desiredRetention: 0.97,
       maximumInterval: 90, enableFuzz: false, enableShortTerm: false, learningSteps: ['5m', '2h'],
       relearningSteps: ['1d'], dayRolloverHour: 0, leechThreshold: 1, leechStep: 3, vacationMode: true,
@@ -98,7 +99,7 @@ it('reads reused definitions lazily, debounces input, restores failed edits and 
     const plugin = { settings: DEFAULT_SETTINGS, updateSettings } as unknown as RecraftSettingsHost;
     const tab = new RecraftSettingTab({} as App, plugin);
     const rows = tab.getSettingDefinitions().flatMap(group => group.items);
-    const row = rows.find(item => item.name === 'Default folder for new cards')!;
+    const row = rows.find(item => item.name === '默认保存目录')!;
     let value = '';
     let change: (next: string) => void;
     const control = {

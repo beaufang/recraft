@@ -5,6 +5,7 @@ import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord } from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
+import { BrowseView } from '../src/ui/components/BrowseView';
 import { ReviewSessionView } from '../src/ui/components/ReviewSessionView';
 import { SavedScopeEditor } from '../src/ui/components/SavedScopeEditor';
 import { SmoothReschedulePanel } from '../src/ui/components/SmoothReschedulePanel';
@@ -354,5 +355,49 @@ describe('live review workspace', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(root.textContent).toContain('将 4 张分到 2 天');
+  });
+});
+
+describe('quick browsing', () => {
+  it('A expands every section in review without submitting a grade', async () => {
+    const { session, readCardMarkdown, submitReview } = fixture();
+    readCardMarkdown.mockResolvedValue('Q\n\n---\n\n## 要点\n- item\n## 解析\none\n## 示例\ntwo');
+    await session();
+    await act(() => { key('A'); });
+    expect(root.textContent).toContain('one');
+    expect(root.textContent).toContain('two');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
+  it('browses future, paused and draft cards under vacation without scheduling or writing', async () => {
+    const { props, submitReview, readCardMarkdown } = fixture();
+    const updateCardStatus = vi.fn();
+    const cards = [card('A', { fsrs: review({ due: '2099-01-01T00:00:00Z' }) }),
+      card('B', { status: 'paused' }), card('C', { status: 'draft' })];
+    readCardMarkdown.mockImplementation(async () => '# Test\n\n## 答案\nsecret');
+    vi.mocked(previewReview).mockClear();
+    await act(async () => {
+      render(<BrowseView {...props} cards={cards} host={{ ...props.host, updateCardStatus }}
+        settings={{ ...props.settings, vacationMode: true }} home={vi.fn()} />, root);
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(root.textContent).toContain('1 / 3');
+    expect(root.textContent).not.toContain('secret');
+    await act(() => { key(' '); });
+    expect(root.textContent).toContain('secret');
+    expect(root.querySelector('.recraft-ratings')).toBeNull();
+    await act(() => { key('3'); key('r'); key('ArrowRight'); });
+    expect(root.textContent).toContain('2 / 3');
+    expect(root.textContent).not.toContain('secret');
+    await act(() => button('下一张').click());
+    await act(async () => { await Promise.resolve(); });
+    expect(root.textContent).toContain('3 / 3');
+    await act(() => { key('a'); });
+    expect(root.textContent).toContain('secret');
+    await act(() => { key('ArrowLeft'); });
+    expect(root.textContent).not.toContain('secret');
+    expect(previewReview).not.toHaveBeenCalled();
+    expect(submitReview).not.toHaveBeenCalled();
+    expect(updateCardStatus).not.toHaveBeenCalled();
   });
 });

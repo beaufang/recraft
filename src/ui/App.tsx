@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import type { SavedScope } from '../core';
 import type { NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
+import { BrowseView } from './components/BrowseView';
 import { HubView } from './components/HubView';
 import { DraftTriageView } from './components/DraftTriageView';
 import { RewriteQueueView } from './components/RewriteQueueView';
@@ -45,6 +46,7 @@ export function App(props: AppProps) {
   return <div class="recraft-root">
     {tab === 'review'
       ? <ReviewSessionView {...props} options={session} home={() => navigate('hub')} />
+      : tab === 'browse' ? <BrowseView {...props} home={() => navigate('hub')} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
         editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}>

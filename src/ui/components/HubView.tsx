@@ -27,6 +27,7 @@ export function HubView(props: Props) {
   const { cards, tab, navigate, host, children } = props;
   const tabs = [
     ['hub', '复习', 'layers', 0],
+    ['browse', '浏览', 'book-open', 0],
     ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length],
     ['rewrite', '待修订', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
   ] as const;
@@ -40,7 +41,7 @@ export function HubView(props: Props) {
         <button class="recraft-tool" aria-label="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
           <Icon name="clipboard-copy" /><span>复制制卡规范</span>
         </button>
-        <button class="recraft-outline" onClick={() => host.openCreateCardModal()}><Icon name="plus" />新建卡片</button>
+        <button class="recraft-outline" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>
       </div>
     </header>
     {children ?? <Dashboard {...props} />}
@@ -112,7 +113,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
             <button class="mod-cta" onClick={() => start({ scope: { kind: 'all' }, budget, label: '全部主题' })}>
               {ready ? '开始复习' : '查看巩固队列'}<Icon name="arrow-right" />
             </button>
-          </> : <button class="mod-cta" onClick={() => host.openCreateCardModal()}><Icon name="plus" />新建卡片</button>}
+          </> : <button class="mod-cta" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>}
       </div>
     </section>
     {queue.overdueReviewCount > 0 && <div class="recraft-row recraft-between recraft-note">

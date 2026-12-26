@@ -1,5 +1,5 @@
-import { Component, ItemView } from 'obsidian';
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useShortcuts } from '../useShortcuts';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import {
   isSameFsrsState, previewReview, resolveCardPolicy, type CardRecord,
   type CardStatus, type ReviewGrade, type ReviewOutcome,
@@ -27,37 +27,6 @@ interface Props extends WorkspaceProps {
 
 const grades = [1, 2, 3, 4] as const;
 const gradeNames = { 1: '忘了', 2: '模糊', 3: '记得', 4: '轻松' };
-
-function useShortcuts({ app, host }: WorkspaceProps, handle: (key: string) => boolean) {
-  const callback = useRef(handle);
-  callback.current = handle;
-  const leaf = host.getViewLeaf();
-  const doc = leaf.view.containerEl.ownerDocument;
-  useLayoutEffect(() => {
-    const listener = new Component();
-    listener.load();
-    listener.registerDomEvent(doc, 'keydown', event => {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey
-        || event.altKey || app.workspace.getActiveViewOfType(ItemView)?.leaf !== leaf
-        || doc.querySelector('.modal-container, .prompt, dialog[open], [aria-modal="true"]')) return;
-      const target = event.target as Node | null;
-      const key = event.key.toLowerCase();
-      if (target?.instanceOf(Element)) {
-        if (target.closest(
-          'input, textarea, select, [contenteditable], [role="textbox"], .cm-editor, .menu, .suggestion-container',
-        )) return;
-        if ((key === ' ' || key === 'enter') && target.closest('button, a[href], summary, [role="button"]')) {
-          return;
-        }
-      }
-      if (callback.current(key)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }, true);
-    return () => listener.unload();
-  }, [app, doc, leaf]);
-}
 
 export function ReviewCard(props: Props) {
   const { app, host, card, counter, settings, home, busy, setBusy, advance } = props;
@@ -96,6 +65,11 @@ export function ReviewCard(props: Props) {
     } else if (visible < sections.length) setVisible(visible + 1);
   }
 
+  function expandAll() {
+    setRevealed(true);
+    setVisible(sections.length);
+  }
+
   async function commit(action: () => Promise<ReviewOutcome | boolean | null>) {
     if (lock.current || busy) return;
     lock.current = true;
@@ -124,6 +98,7 @@ export function ReviewCard(props: Props) {
   useShortcuts(props, key => {
     if (busy || writing) return false;
     if ((key === ' ' || key === 'enter') && parsed && (!revealed || visible < sections.length)) reveal();
+    else if (key === 'a' && parsed) expandAll();
     else if (key === 'h' && parsed?.hint && !revealed) setHint(!hint);
     else if (key === 'e') edit();
     else if (key === 'r') setWriting(true);
@@ -145,7 +120,7 @@ export function ReviewCard(props: Props) {
       {!revealed ? points.length ? '揭晓要点' : '揭晓答案' : visible ? '展开下一段' : '展开解析'}<kbd>Space</kbd>
     </button>}
     {parsed && canExpandAll && (!revealed || sections.length - visible > 1) &&
-      <button onClick={() => { setRevealed(true); setVisible(sections.length); }}>全部展开</button>}
+      <button aria-keyshortcuts="A" onClick={expandAll}>全部展开<kbd>A</kbd></button>}
     {revealed && <button onClick={() => { setRevealed(false); setVisible(0); setHint(false); setShowContext(false); }}>
       <Icon name="eye-off" />收起答案
     </button>}

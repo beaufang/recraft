@@ -1,5 +1,4 @@
-.recraft-root,
-.modal.recraft-create {
+.recraft-root {
   --rc-bg: var(--background-primary);
   --rc-text: var(--text-normal);
   --rc-muted: color-mix(in srgb, var(--text-muted), var(--text-normal) 22%);

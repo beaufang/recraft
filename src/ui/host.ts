@@ -5,7 +5,7 @@ import type {
   ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget,
 } from '../core';
 
-export type WorkspaceTab = 'hub' | 'review' | 'drafts' | 'rewrite';
+export type WorkspaceTab = 'hub' | 'browse' | 'review' | 'drafts' | 'rewrite';
 
 export interface NavigationRequest {
   tab: WorkspaceTab;
@@ -36,7 +36,7 @@ export interface RecraftViewHost {
   openCardForEdit(cardPath: string): Promise<void>;
   openInternalLink(href: string, sourcePath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
-  openCreateCardModal(): void;
+  createCard(): void;
   copyAiSpec(): Promise<void>;
 }
 

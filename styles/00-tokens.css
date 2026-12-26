@@ -1,0 +1,19 @@
+.recraft-root {
+  --rc-bg: var(--background-primary);
+  --rc-surface: var(--background-secondary);
+  --rc-surface-hover: var(--background-modifier-hover);
+  --rc-border: var(--background-modifier-border);
+  --rc-text: var(--text-normal);
+  --rc-text-muted: var(--text-muted);
+  --rc-text-faint: var(--text-faint);
+  --rc-accent: var(--interactive-accent);
+  --rc-accent-text: var(--text-on-accent);
+  --rc-radius-sm: 6px;
+  --rc-radius-md: 10px;
+  --rc-max-width: 680px;
+  --rc-space-xs: 6px;
+  --rc-space-sm: 10px;
+  --rc-space-md: 16px;
+  --rc-space-lg: 24px;
+  --rc-space-xl: 40px;
+}

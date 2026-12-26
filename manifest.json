@@ -1,0 +1,10 @@
+{
+  "id": "recraft",
+  "name": "Recraft",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.0",
+  "description": "Review and evolve living Q&A knowledge notes with FSRS-6 spaced repetition across desktop and mobile.",
+  "author": "beaufang",
+  "authorUrl": "https://github.com/beaufang",
+  "isDesktopOnly": false
+}

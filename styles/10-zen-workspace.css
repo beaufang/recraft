@@ -1,0 +1,109 @@
+.recraft-root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background-color: var(--rc-bg);
+  color: var(--rc-text);
+  font-family: var(--font-text);
+}
+
+.recraft-progress-track {
+  width: 100%;
+  height: 2px;
+  background-color: var(--rc-border);
+  overflow: hidden;
+}
+
+.recraft-progress-fill {
+  height: 100%;
+  background-color: var(--rc-accent);
+  transition: width 220ms ease;
+}
+
+.recraft-stage {
+  width: 100%;
+  max-width: var(--rc-max-width);
+  margin: 0 auto;
+  padding: var(--rc-space-xl) var(--rc-space-lg) var(--rc-space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rc-space-lg);
+}
+
+.recraft-zen-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rc-space-sm);
+}
+
+.recraft-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.recraft-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--rc-text-muted);
+}
+
+.recraft-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--rc-space-sm);
+}
+
+.recraft-metric {
+  padding: var(--rc-space-md);
+  border: 1px solid var(--rc-border);
+  border-radius: var(--rc-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recraft-metric-value {
+  font-family: var(--font-monospace);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.recraft-metric-label {
+  font-size: 0.8rem;
+  color: var(--rc-text-muted);
+}
+
+.recraft-markdown-block {
+  line-height: 1.65;
+}
+
+.recraft-markdown-block > :first-child {
+  margin-top: 0;
+}
+
+.recraft-markdown-block > :last-child {
+  margin-bottom: 0;
+}
+
+.recraft-empty {
+  padding: var(--rc-space-xl) var(--rc-space-md);
+  text-align: center;
+  color: var(--rc-text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--rc-space-sm);
+}
+
+@media (max-width: 640px) {
+  .recraft-stage {
+    padding: var(--rc-space-lg) var(--rc-space-md) var(--rc-space-lg);
+  }
+
+  .recraft-metrics {
+    grid-template-columns: 1fr;
+  }
+}

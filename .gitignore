@@ -1,0 +1,8 @@
+node_modules/
+main.js
+styles.css
+coverage/
+.tmp/
+.DS_Store
+Thumbs.db
+*.log

@@ -203,6 +203,9 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
               + (topic.priority === 'high' ? ' is-priority' : '')}>
             <div class="recraft-topic-head">
               <strong title={source}>{bareName(topic.label)}</strong>
+              {/* Only a custom scope explains itself, right after its name: the name alone cannot say what it holds. */}
+              {saved && topic.origin === 'custom' &&
+                <span class="recraft-topic-rule">{scopeRuleParts(saved.rule).join(' ')}</span>}
               {topic.paused && <span class="recraft-pill is-paused">已暂停</span>}
               <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
                 onClick={event => showMenu(event.currentTarget, event, [{ title: source, disabled: true },
@@ -221,11 +224,6 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                   }]),
                 ])}><Icon name="ellipsis" /></button>
             </div>
-            {/* Only a custom scope explains itself: its name alone cannot say what it holds. */}
-            {saved && topic.origin === 'custom' && <div class="recraft-topic-sub">
-              <span>{origins.custom}</span>
-              {scopeRuleParts(saved.rule).map(part => <span class="recraft-tag" key={part}>{part}</span>)}
-            </div>}
             <div class={'recraft-topic-foot' + (deleting === topic.id ? ' is-confirming' : '')}>
               {deleting === topic.id ? <>
                 <span class="recraft-topic-confirm">删除「{topic.label}」？</span>

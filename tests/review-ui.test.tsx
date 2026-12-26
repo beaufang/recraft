@@ -340,14 +340,15 @@ describe('live review workspace', () => {
     expect(view.navigate).toHaveBeenCalledWith('browse', { topic: 'link:Plan', status: 'active' });
   });
 
-  it('explains a custom scope under its name, because the name alone cannot', async () => {
+  it('explains a custom scope right after its name, because the name alone cannot', async () => {
     const view = hub([card('a', { links: ['Plan'], tags: ['systems'] })], [{
       id: 'scope-1', name: '面试准备', rule: { links: ['Plan'], tags: ['systems'] }, priority: 'normal', paused: false,
     }]);
     await act(() => { view.show(); });
     const face = topicCard('面试准备');
     expect(face.querySelector('strong')?.textContent).toBe('面试准备');
-    expect(face.querySelector('.recraft-topic-sub')?.textContent).toBe('自定义范围[[Plan]]#systems');
+    expect(face.querySelector('.recraft-topic-rule')?.textContent).toBe('[[Plan]] #systems');
+    expect(face.querySelector('strong')?.title).toBe('自定义范围：面试准备，含 [[Plan]] #systems');
     expect(face.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
     expect([...face.querySelectorAll('button')].some(b => b.textContent === '开始复习')).toBe(true);
   });

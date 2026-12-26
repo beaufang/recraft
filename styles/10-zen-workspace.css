@@ -322,32 +322,13 @@
   font-size: var(--rc-body);
 }
 
-/* The name fills the head so the menu stays at the card's right edge. */
-.recraft-topic-head strong { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name shrinks first and its explanation gives way before it; the menu keeps its place at the right edge. */
+.recraft-topic-head strong { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recraft-topic-rule { flex: 0 1000 auto; min-width: 0; color: var(--rc-muted); font-size: var(--rc-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recraft-root .recraft-topic-head .recraft-topic-more { margin-left: auto; }
 .recraft-topic-head .recraft-pill.is-paused {
   color: var(--color-orange);
   background: color-mix(in srgb, var(--color-orange) 12%, var(--rc-bg));
-}
-
-.recraft-topic-sub {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 20px;
-  margin-top: -6px;
-  color: var(--rc-muted);
-  font-size: var(--rc-small);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.recraft-tag {
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--rc-soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* The conclusion row: counts on the left, actions on the right.
@@ -367,7 +348,7 @@
 .recraft-topic-stat b.is-due { color: var(--rc-sage); }
 .recraft-topic-total { margin-left: 12px; }
 .recraft-topic-total::before { content: "·"; margin-right: 6px; }
-.recraft-topic.is-paused :is(.recraft-topic-head strong, .recraft-topic-stat) { opacity: 0.6; }
+.recraft-topic.is-paused :is(.recraft-topic-head strong, .recraft-topic-rule, .recraft-topic-stat) { opacity: 0.6; }
 
 .recraft-topic-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .recraft-topic-foot button { min-height: 30px; padding-block: 4px; white-space: nowrap; }

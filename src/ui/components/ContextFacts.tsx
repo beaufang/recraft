@@ -42,7 +42,7 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
         </div>
         {subset.map((link, index) => <div class="recraft-source" key={link.path}>
           <button title={link.path} onClick={() => void host.openContextNote(link.path)}>
-            <span>{link.title}</span><Icon name="panel-right-open" />
+            <span>{link.title}</span><Icon name="arrow-up-right" />
           </button>
           {relation === 'outgoing' && index < 2 && <SourceExcerpt
             app={app} host={host} path={link.path} contextRevision={contextRevision} />}

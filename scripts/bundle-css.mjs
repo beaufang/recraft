@@ -10,7 +10,7 @@ export function bundleCss(dir = STYLES_DIR) {
   if (!parts.length) {
     throw new Error(`No CSS files found in ${dir}`);
   }
-  return parts.map(name => readFileSync(join(dir, name), 'utf8')).join('\n');
+  return parts.map(name => readFileSync(join(dir, name), 'utf8').replaceAll('\r\n', '\n')).join('\n');
 }
 
 export function writeBundle(dir = STYLES_DIR, out = STYLES_OUT) {

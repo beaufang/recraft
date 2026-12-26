@@ -1,5 +1,13 @@
 # 更新日志
 
+## [0.1.1](https://github.com/beaufang/recraft/releases/tag/0.1.1) · 2026-12-27
+
+- 更新中英文安装与使用指南，补充如何在社区插件中安装、更新和开始第一轮复习。
+- 统一 Windows 和 Linux 构建时的压缩文件头与样式换行符，便于核验发布文件。
+- 正式版由 GitHub Actions 构建并提供来源证明。手动安装时，请将三个附件放在库的 `.obsidian/plugins/recraft/` 目录中。更新时请保留设置和复习日志。
+
+[安装与第一张卡片](README.md#安装与上手)
+
 ## [0.1.0](https://github.com/beaufang/recraft/releases/tag/0.1.0) · 2026-12-27
 
 Recraft 首次公开发布。你可以在 Obsidian 里把一段摘录写成问题，按自己的节奏复习，再把新理解补回原笔记。

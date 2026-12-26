@@ -1,6 +1,6 @@
 {
   "name": "recraft",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Review and evolve living Q&A knowledge notes with FSRS-6 spaced repetition across desktop and mobile.",

@@ -1,0 +1,518 @@
+#!/usr/bin/env node
+// Run only against a disposable Electron profile created by this process.
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync,
+  copyFileSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { join, resolve, relative, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const artifacts = join(repo, '.tmp', 'verify-recraft');
+const builds = ['manifest.json', 'main.js', 'styles.css'];
+const read = p => readFileSync(p, 'utf8');
+const hash = p => createHash('sha256').update(readFileSync(p)).digest('hex');
+const hashes = dir => Object.fromEntries(builds.map(name => [name, hash(join(dir, name))]));
+const json = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+const exe = process.env.OBSIDIAN_EXE || [
+  join(process.env.ProgramFiles || '', 'Obsidian', 'Obsidian.exe'),
+  join(process.env.LOCALAPPDATA || '', 'Programs', 'Obsidian', 'Obsidian.exe'),
+].find(p => existsSync(p));
+const id = () => randomBytes(8).toString('hex');
+const manifest = JSON.parse(read(join(repo, 'manifest.json')));
+assert.equal(manifest.id, 'recraft');
+let evidence, root, vault, profile, plugin, child, socket, trusted = false;
+let seq = 0;
+let interrupted = false;
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true; });
+function checkSignal() {
+  if (interrupted) throw Error('Interrupted; cleaning up this run');
+}
+function record(action, data = {}) {
+  const line = JSON.stringify({ time: new Date().toISOString(), action, ...data });
+  appendFileSync(join(evidence, 'actions.jsonl'), line + '\n');
+  console.log(line);
+}
+async function wait(label, check, timeout = 12000) {
+  const until = Date.now() + timeout;
+  do {
+    checkSignal();
+    if (child && (child.exitCode !== null || child.signalCode)) throw Error('Obsidian exited before ' + label);
+    const result = await check();
+    if (result) return result;
+    await sleep(150);
+  } while (Date.now() < until);
+  throw Error('Timed out waiting for ' + label);
+}
+function seed(token) {
+  mkdirSync(plugin, { recursive: true });
+  mkdirSync(profile);
+  mkdirSync(join(vault, 'Cards'));
+  json(join(profile, 'obsidian.json'), { vaults: { [token]: { path: vault, ts: Date.now(), open: true } }, autoUpdate: false });
+  json(join(vault, '.obsidian', 'community-plugins.json'), ['recraft']);
+  json(join(vault, '.obsidian', 'app.json'), { showInlineTitle: true });
+  for (const name of builds) copyFileSync(join(repo, name), join(plugin, name));
+  function note(name, status, question, answer, tag, extra = '') {
+    const text = ['---', 'sr_id: qa-' + name, 'sr_status: ' + status, 'tags: [' + tag + ']',
+      ...extra ? [extra] : [], '---', '## 问题', question, '', '---', '', '## 提示', '先考虑请求的时序。',
+      '', '## 要点', '- 区分请求与结果', '', '## 解析', answer, ''].join('\n');
+    writeFileSync(join(vault, 'Cards', name + '.md'), text);
+  }
+  note('Retry', 'active', '重试时为什么要加随机抖动？', '分散同时到达的请求。', '可靠性');
+  note('Index', 'draft', '索引顺序有什么影响？', '决定有序前缀。', '数据库');
+  note('Budget', 'rewrite', '如何分配超时预算？', '扣除已用时间。', '可靠性', 'sr_note: 补充案例');
+  note('Archive', 'graduated', '何时可以归档？', '确认已经内化。', '归档');
+  const logs = join(plugin, 'logs');
+  mkdirSync(logs);
+  const today = new Date();
+  if (today.getHours() < 4) today.setDate(today.getDate() - 1);
+  today.setHours(12, 0, 0, 0);
+  const events = Array.from({ length: 24 }, (_, i) => {
+    const at = new Date(today);
+    at.setDate(at.getDate() - 24 + i);
+    return JSON.stringify({ ts: at.toISOString(), cardId: 'qa-Archive', cardPath: 'Cards/Archive.md',
+      rating: i % 4 === 0 ? 1 : 3, state: 'review', elapsedDays: 1, scheduledDays: 1, durationMs: 30000 });
+  });
+  writeFileSync(join(logs, 'seed.jsonl'), events.join('\n') + '\n');
+}
+async function connect() {
+  const file = join(profile, 'DevToolsActivePort');
+  const port = await wait('an isolated DevToolsActivePort', () => existsSync(file) && Number(read(file).split('\n')[0]), 20000);
+  assert(Number.isInteger(port) && port > 0 && port < 65536);
+  const host = '127.0.0.1:' + port;
+  const target = await wait('Obsidian renderer', async () => {
+    const list = await (await fetch('http://' + host + '/json/list', { redirect: 'error', signal: AbortSignal.timeout(3000) })).json();
+    return list.find(t => t.type === 'page' && t.url.startsWith('app://obsidian.md/'));
+  });
+  const url = new URL(target.webSocketDebuggerUrl);
+  assert(url.protocol === 'ws:' && url.host === host);
+  socket = new WebSocket(url);
+  await new Promise((ok, fail) => {
+    socket.onopen = ok;
+    socket.onerror = () => fail(Error('Cannot attach to isolated Obsidian'));
+  });
+  return port;
+}
+function cdp(method, params = {}) {
+  const request = ++seq;
+  return new Promise((ok, fail) => {
+    const timeout = setTimeout(() => finish(Error(method + ' timeout')), 10000);
+    function finish(error, result) {
+      clearTimeout(timeout);
+      socket.removeEventListener('message', handle);
+      if (error) fail(error); else ok(result);
+    }
+    function handle(event) {
+      const msg = JSON.parse(event.data);
+      if (msg.id === request) finish(msg.error && Error(msg.error.message), msg.result);
+    }
+    socket.addEventListener('message', handle);
+    socket.send(JSON.stringify({ id: request, method, params }));
+  });
+}
+async function evaluate(expression) {
+  const reply = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+  return reply.result.value;
+}
+async function cleanup() {
+  socket?.close();
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
+    const ended = new Promise(ok => child.once('exit', ok));
+    child.kill();
+    await Promise.race([ended, sleep(6000, null, { ref: false })]);
+    assert(child.exitCode !== null || child.signalCode, 'Child has not exited, retaining scratch');
+  }
+  if (root) {
+    const temp = realpathSync(tmpdir());
+    assert(dirname(root) === temp && relative(temp, root).startsWith('recraft-qa-'));
+    assert.equal(realpathSync(root), root);
+    rmSync(root, { recursive: true, maxRetries: 10, retryDelay: 250 });
+    assert(!existsSync(root));
+    record('cleanup', { removed: root, pid: child?.pid });
+  }
+}
+
+async function launch() {
+  assert(exe && existsSync(exe), 'Set OBSIDIAN_EXE to the Obsidian desktop executable.');
+  const build = hashes(repo);
+  const token = id();
+  mkdirSync(artifacts, { recursive: true });
+  evidence = join(artifacts, token);
+  mkdirSync(evidence);
+  console.log('Evidence: ' + evidence);
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'recraft-qa-'));
+  profile = join(root, 'profile');
+  vault = join(root, 'Recraft-' + token);
+  plugin = join(vault, '.obsidian', 'plugins', 'recraft');
+  seed(token);
+  json(join(evidence, 'seeded.json'), disk());
+  child = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-address=127.0.0.1',
+    '--remote-debugging-port=0', '--disable-background-networking', '--no-first-run'], {
+    env: { ...process.env, OBSIDIAN_CONFIG_DIR: profile, APPDATA: root, XDG_CONFIG_HOME: root },
+    cwd: root, windowsHide: true, stdio: 'ignore',
+  });
+  await new Promise((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
+  record('launch', { pid: child.pid, profile, vault, build });
+  const port = await connect();
+  return { token, port, build };
+}
+
+
+const rootSelector = '.workspace-leaf-content[data-type="recraft-workspace-view"] .recraft-view-mount';
+const element = s => 'document.querySelector(' + JSON.stringify(s) + ')';
+const visible = s => '!!' + element(s) + '?.getClientRects().length';
+const txt = s => '(' + element(s) + '?.innerText || "")';
+const count = s => 'document.querySelectorAll(' + JSON.stringify(s) + ').length';
+async function verifyIdentity() {
+  checkSignal();
+  const path = await evaluate('window.app?.vault?.adapter?.getBasePath?.()');
+  assert.equal(path, vault, 'Wrong vault; refusing UI input');
+  assert.deepEqual(hashes(plugin), hashes(repo), 'Installed plugin files differ from this checkout');
+  assert.deepEqual(readdirSync(dirname(plugin)), ['recraft']);
+}
+async function doctor() {
+  await verifyIdentity();
+  const status = await evaluate('({ ready: app.workspace.layoutReady, version: app.plugins.plugins.recraft?.manifest.version,' +
+    'commands:Object.keys(app.commands.commands).filter(s=>s.startsWith("recraft:")),' +
+    'files:app.vault.getMarkdownFiles().map(f=>f.path).sort(), modal:!!document.querySelector(".modal-container") })');
+  assert(status.ready && !status.modal, 'Workspace not ready, or a dialog is blocking input');
+  assert.equal(status.version, manifest.version);
+  for (const cmd of ['open-workspace','start-review','review-drafts','create-card','learning-insights','browse-cards','open-rewrite-queue']) {
+    assert(status.commands.includes('recraft:' + cmd), 'Missing command: ' + cmd);
+  }
+  for (const name of ['Archive','Budget','Retry','Index']) assert(status.files.includes('Cards/' + name + '.md'));
+  assert(await evaluate(visible(rootSelector)), 'Recraft workspace not visible');
+  return { vault, ...status, build: hashes(plugin) };
+}
+async function see(label, expression) {
+  await wait(label, () => evaluate(expression));
+  record('assert', { label, expression });
+}
+async function snapshot(name) {
+  await verifyIdentity();
+  const state = await evaluate('({vault:app.vault.getName(),active:app.workspace.activeLeaf?.view.getViewType(),' +
+    'text:document.body.innerText.slice(0,5000),search:document.querySelector(".recraft-browser input[type=search]")?.value,controls:Array.from(document.querySelectorAll("button,select,input,summary"))' +
+    '.filter(e=>e.getClientRects().length).map(e=>[e.getAttribute("aria-label")||e.innerText,e.getAttribute("aria-pressed"),e.disabled])})');
+  json(join(evidence, name + '.json'), state);
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(join(evidence, name + '.png'), Buffer.from(data, 'base64'));
+  record('snapshot', { name, active: state.active });
+}
+async function click(selector, label = '') {
+  await verifyIdentity();
+  record('click', { selector, label });
+  const query = 'Array.from(document.querySelectorAll(' + JSON.stringify(selector) + ')).filter(e=>e.getClientRects().length' +
+    ' && !e.disabled && (!' + JSON.stringify(label) + ' || e.innerText.trim().startsWith(' + JSON.stringify(label) + ')))';
+  const pt = await wait('unobstructed ' + selector + ' ' + label, () => evaluate(
+    '(()=>{const matches=' + query + ';if(matches.length!==1)return null;const el=matches[0];' +
+    'el.scrollIntoView({block:"center",behavior:"instant"});const r=el.getBoundingClientRect();' +
+    'const x=r.left+r.width/2,y=r.top+r.height/2;return el.contains(document.elementFromPoint(x,y))?{x,y}:null})()'));
+  for (const type of ['mousePressed','mouseReleased']) {
+    await cdp('Input.dispatchMouseEvent', { type, ...pt, button: 'left', clickCount: 1 });
+  }
+}
+const nav = label => click('.recraft-head nav button', label);
+async function key(key, code, windowsVirtualKeyCode, modifiers = 0) {
+  await verifyIdentity();
+  record('key', { key, modifiers });
+  for (const type of ['rawKeyDown','keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
+  }
+}
+async function type(text) {
+  await verifyIdentity();
+  record('input', { text });
+  await cdp('Input.insertText', { text });
+}
+async function command(name) {
+  await key('p','KeyP',80,2);
+  await see('command palette', visible('.prompt-input:focus'));
+  await type('Recraft: ' + name);
+  await see('matching command', txt('.suggestion-item.is-selected') + '.replace(/[\\s:：]/g,"").includes(' +
+    JSON.stringify('Recraft' + name.replaceAll(' ','')) + ')');
+  await key('Enter','Enter',13);
+  await see('palette dismissed', '!document.querySelector(".prompt-input")');
+}
+async function ready() {
+  await wait('vault initialization', () => evaluate('!!window.app?.vault?.adapter?.getBasePath?.()'), 25000);
+  await verifyIdentity();
+  trusted = true;
+  await wait('trust prompt or plugin', () => evaluate('!!(app.plugins?.plugins?.recraft || document.querySelector(".modal button"))'));
+  if (!await evaluate('!!app.plugins.plugins.recraft')) {
+    const label = await evaluate('Array.from(document.querySelectorAll(".modal button"),e=>e.innerText).find(s=>/信任仓库作者并启用插件|Trust author and enable plugins/i.test(s))');
+    assert.match(label, /信任仓库作者并启用插件|Trust author and enable plugins/i);
+    await click('.modal button', label);
+  }
+  await wait('loaded Recraft commands and metadata', () => evaluate('app.workspace.layoutReady && ' +
+    '!!app.commands.commands["recraft:open-workspace"] && !document.querySelector(".modal-container") && ' +
+    'app.vault.getMarkdownFiles().filter(f=>app.metadataCache.getFileCache(f)?.frontmatter?.sr_id).length===4'), 22000);
+  await command('Open review workspace');
+  await see('one new card ready', txt('.recraft-counts') + '.replace(/\\s/g,"").includes("新卡1")');
+  await see('Recraft tab', visible(rootSelector));
+  record('doctor', await doctor());
+  await snapshot('00-ready');
+}
+function disk() {
+  const logs = join(plugin, 'logs');
+  const files = readdirSync(vault, {recursive:true,withFileTypes:true})
+    .filter(e=>e.isFile() && e.name.endsWith('.md')).map(e=>join(e.parentPath,e.name));
+  for (const f of readdirSync(logs)) if (f.endsWith('.jsonl')) files.push(join(logs, f));
+  if (existsSync(join(plugin, 'data.json'))) files.push(join(plugin, 'data.json'));
+  return Object.fromEntries(files.sort().map(p=>[relative(vault,p).replaceAll('\\','/'),hash(p)]));
+}
+
+
+const contains = (s, value) => txt(s) + '.includes(' + JSON.stringify(value) + ')';
+const question = '重试时为什么要加随机抖动？';
+const answer = '分散同时到达的请求。';
+const hub = () => see('dashboard', visible('.recraft-counts'));
+async function returnFromBrowse() {
+  if (await evaluate(visible('.recraft-browser .recraft-head nav'))) await nav('复习');
+  else await click('.recraft-browse-head > button', '返回');
+  await hub();
+}
+const homeFromReview = async () => { await click('.recraft-topbar [aria-label="返回"]'); await hub(); };
+const front = () => see('question without answer', contains('.recraft-question', question) +
+  ' && !document.querySelector(".recraft-analysis")');
+const noteFile = name => join(vault, 'Cards', name + '.md');
+const journeys = {
+  async insights() {
+    const trend = () => see('18 of 24 recalled, 12 minutes', [
+      contains('.rc-metrics','75.0%'), contains('.rc-metrics','12 分钟'),
+      contains('.rc-panel','18 / 24'), count('.rc-point') + '===10',
+    ].join(' && '));
+    await nav('洞察');
+    await trend();
+    await snapshot('01-trend');
+    await click('.rc-segments button','7 天');
+    await see('small sample withheld', contains('.rc-insights','满 20 次') + ' && ' + count('.rc-point') + '===0');
+    await snapshot('02-sparse');
+    await click('.rc-segments button','30 天');
+    await trend();
+    await click('.rc-pages button','主题');
+    await see('topic comparison', 'Array.from(document.querySelectorAll(".rc-matrix button")).some(row => ' +
+      'row.innerText.includes("归档") && row.innerText.includes("75.0%"))');
+    await snapshot('03-topics');
+    await click('.rc-pages button','日历');
+    await see('30 study days',count('.rc-calendar button') + '===30');
+    const yesterday = new Date(JSON.parse(read(join(plugin,'logs','seed.jsonl')).trim().split('\n').at(-1)).ts);
+    const label = (yesterday.getMonth() + 1) + '/' + yesterday.getDate() + ' · 1 次评分';
+    await click('.rc-calendar button[aria-label="' + label + '"]');
+    await see('one rating on chosen day',count('.rc-record') + '===1 && ' + contains('.rc-record','Archive'));
+    await snapshot('04-day');
+    await click('.rc-segments button','全部');
+    await see('all history',count('.rc-record') + '===24');
+    await snapshot('05-history');
+    await nav('复习'); await hub();
+    await command('Open learning insights');
+    await trend();
+    await snapshot('06-command');
+  },
+  async browse() {
+    const gallery = () => see('four cards, no answers', count('.recraft-tile') + '===4 && ' +
+      contains('.recraft-gallery',question) + ' && !document.querySelector(".recraft-gallery .recraft-analysis")');
+    await nav('浏览'); await gallery();
+    await snapshot('01-gallery');
+    await click('input[aria-label="搜索问题、文件名或标签"]');
+    await type('抖动');
+    await see('question search',count('.recraft-tile') + '===1 && ' + contains('.recraft-tile', question));
+    await snapshot('02-found');
+    await click('.recraft-tile-flip', '看答案');
+    await see('answer in place',contains('.recraft-tile .recraft-analysis',answer));
+    await click('.recraft-layout button','列表');
+    await see('list remembers reveal',contains('.is-list .recraft-analysis',answer));
+    await snapshot('03-list');
+    await click('[aria-label="单卡浏览"]');
+    await see('single card starts hidden', contains('.is-browsing .recraft-question',question) +
+      ' && !document.querySelector(".is-browsing .recraft-analysis")');
+    await snapshot('04-single');
+    await click('.recraft-browse-actions .mod-cta','显示答案');
+    await see('single answer',contains('.is-browsing .recraft-analysis',answer));
+    await snapshot('05-answer');
+    await key('Escape','Escape',27);
+    await see('return to list',visible('.is-list .recraft-analysis') + ' && ' +
+      element('.recraft-browser input[aria-label="搜索问题、文件名或标签"]') + '.value==="抖动"');
+    await snapshot('06-return');
+    await returnFromBrowse();
+    await click('.recraft-counts button','新卡');
+    await see('new only',element('select[aria-label="卡片状态"]') + '?.value==="new" && ' +
+      count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
+    await snapshot('07-new');
+    await returnFromBrowse();
+    for (const name of ['到期', '短期巩固']) {
+      await click('.recraft-counts button',name);
+      await see(name + ' empty',contains('.recraft-empty','没有符合条件的卡片'));
+      await returnFromBrowse();
+    }
+    await click('.recraft-topic-more[aria-label="更多操作：可靠性"]');
+    await click('.menu-item','浏览卡片');
+    await see('topic: active cards only',count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
+    await snapshot('08-topic');
+    await returnFromBrowse();
+    await command('Browse cards without scheduling'); await gallery();
+    await snapshot('09-command');
+  },
+  async review() {
+    await click('.recraft-start .mod-cta','开始复习');
+    await front(); await snapshot('01-workspace');
+    await homeFromReview();
+    await click('.recraft-topic-start','开始复习');
+    await front(); await snapshot('02-topic');
+    await homeFromReview();
+    await command('Start global review');
+    await front(); await snapshot('03-command');
+    await key('h','KeyH',72);
+    await see('hint',contains('.recraft-hint','请求的时序'));
+    await snapshot('04-hint');
+    await key(' ','Space',32);
+    await see('checklist',visible('.recraft-check input'));
+    await click('.recraft-check input');
+    await see('self check',element('.recraft-check input') + '.checked');
+    await snapshot('05-check');
+    await click('.recraft-question'); // Release focus from the checkbox before using shortcuts.
+    await key('a','KeyA',65);
+    await see('explanation and four ratings',contains('.recraft-analysis',answer) + ' && ' +
+      count('.recraft-ratings button:enabled') + '===4');
+    await snapshot('06-explanation');
+    assert.deepEqual(disk(),JSON.parse(read(join(evidence,'before.json'))),'Premature review write');
+    await key('3','Digit3',51);
+    await see('card advanced',contains('.recraft-session','稍后巩固') + ' || ' + contains('.recraft-session','本轮已结束'));
+    await snapshot('07-rated');
+    const logs = join(plugin,'logs');
+    const shard = await wait('new device log',()=>readdirSync(logs).find(f=>f!=='seed.jsonl' && f.endsWith('.jsonl')));
+    const raw = await wait('complete JSONL record', () => {
+      const text = read(join(logs, shard));
+      return text.endsWith('\n') && text.trim();
+    });
+    const entry = JSON.parse(raw);
+    assert.equal(entry.cardId,'qa-Retry');
+    assert.equal(entry.rating,3);
+    assert.equal(entry.state,'new');
+    const body = read(noteFile('Retry'));
+    assert.match(body,/^sr_reps: 1\s*$/m);
+    assert.match(body,/^sr_due: .+/m);
+    assert.equal(entry.cardPath, 'Cards/Retry.md');
+    assert(body.includes(entry.ts), 'Ledger time must match sr_last_review');
+    assert(body.includes(answer));
+    writeFileSync(join(evidence,'rated.md'),body);
+    json(join(evidence,'rating.json'),entry);
+  },
+  async drafts() {
+    const draft = () => see('one readable draft',contains('.recraft-triage','索引顺序') +
+      ' && ' + contains('.recraft-triage','决定有序前缀'));
+    await nav('草稿'); await draft();
+    await snapshot('01-draft');
+    await click('.recraft-layout button','列表');
+    await see('list question',contains('.recraft-pick-text','索引顺序'));
+    await snapshot('02-list');
+    await click('.recraft-pick-text'); await draft();
+    await nav('复习'); await hub();
+    await command('Review draft cards'); await draft();
+    await snapshot('03-command');
+    await click('.recraft-triage .recraft-actions button','加入复习');
+    await see('draft removed',contains('.recraft-empty','草稿已审完'));
+    await snapshot('04-empty');
+    const body = read(noteFile('Index'));
+    assert.match(body,/^sr_status: active\s*$/m);
+    assert.match(body,/^sr_id: qa-Index\s*$/m);
+    assert(!body.includes('sr_due:') && body.includes('决定有序前缀'));
+    writeFileSync(join(evidence,'approved.md'),body);
+    await nav('复习');
+    await see('two new cards',txt('.recraft-counts') + '.replace(/\\s/g,"").includes("新卡2")');
+    await snapshot('05-count');
+  },
+  async rewrite() {
+    const pending = () => see('revision note',contains('.recraft-item','补充案例'));
+    await nav('待修订'); await pending();
+    await snapshot('01-note');
+    await nav('复习'); await hub();
+    await command('Open revision queue'); await pending();
+    await snapshot('02-command');
+    await click('.recraft-item button','修订完成');
+    await see('queue empty',contains('.recraft-empty','目前没有待修订的卡片'));
+    await snapshot('03-complete');
+    const body = read(noteFile('Budget'));
+    assert.match(body,/^sr_status: active\s*$/m);
+    assert.match(body,/^sr_id: qa-Budget\s*$/m);
+    assert(!body.includes('sr_note:') && body.includes('扣除已用时间'));
+    writeFileSync(join(evidence,'restored.md'),body);
+  },
+};
+
+async function run(feature) {
+  let failure;
+  try {
+    const session = await launch();
+    json(join(evidence,'session.json'), { ...session, feature, root, pid: child.pid });
+    await ready();
+    const before = disk();
+    json(join(evidence, 'before.json'), before);
+    assert.deepEqual(before, JSON.parse(read(join(evidence, 'seeded.json'))), 'Startup changed the fixture');
+    if (feature === 'doctor' && process.argv[4] === '--hold') {
+      record('inspection', { token: session.token, seconds: 30 });
+      for (let i = 0; i < 120; i++) {
+        checkSignal();
+        await sleep(250);
+      }
+    }
+    record('drive', { feature });
+    if (feature !== 'doctor') await journeys[feature]();
+    const after = disk();
+    json(join(evidence,'after.json'),after);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k]).sort();
+    record('disk-check', { feature, changed });
+    const expected = { drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
+    if (feature === 'review') {
+      assert.equal(changed.length, 2);
+      assert.match(changed[0], /^\.obsidian\/plugins\/recraft\/logs\/dev-[\w-]+\.jsonl$/);
+      assert.equal(changed[1], 'Cards/Retry.md');
+    } else assert.deepEqual(changed, expected[feature] ?? [], 'Unexpected writes');
+  } catch (error) {
+    failure = error;
+    if (evidence) record('failure', { reason: error.message });
+    if (trusted) {
+      await snapshot('failure').catch(() => {});
+      try { json(join(evidence, 'failed-disk.json'), disk()); } catch { /* retain original failure */ }
+    }
+  } finally {
+    await cleanup();
+  }
+  if (failure) throw failure;
+  for (const file of ['00-ready.png','actions.jsonl','before.json','after.json']) assert(readFileSync(join(evidence,file)).length);
+  const snapshots = readdirSync(evidence).filter(name => name.endsWith('.png'));
+  assert(feature === 'doctor' || snapshots.length > 1);
+  for (const file of snapshots) {
+    assert.equal(readFileSync(join(evidence, file)).subarray(1,4).toString(), 'PNG');
+    assert(JSON.parse(read(join(evidence, file.replace('.png','.json')))).text);
+  }
+  checkSignal();
+  record('pass', { feature, snapshots: snapshots.length });
+}
+const [mode, feature] = process.argv.slice(2);
+if (mode === 'doctor') {
+  // Passive inspection only. Never launch, trust, click, close or delete another run's vault.
+  assert.match(feature ?? '', /^[a-f0-9]{16}$/);
+  const state = JSON.parse(read(join(artifacts, feature, 'session.json')));
+  assert.equal(state.token, feature);
+  assert.equal(dirname(state.root), realpathSync(tmpdir()));
+  assert(relative(realpathSync(tmpdir()), state.root).startsWith('recraft-qa-'));
+  assert(existsSync(state.root), 'Run has already been cleaned up');
+  profile = join(state.root, 'profile');
+  vault = join(state.root, 'Recraft-' + feature);
+  plugin = join(vault, '.obsidian', 'plugins', 'recraft');
+  assert.deepEqual(state.build, hashes(repo));
+  process.kill(state.pid, 0); // OS liveness query only
+  try {
+    assert.equal(await connect(), state.port);
+    console.log(JSON.stringify(await doctor()));
+  } finally { socket?.close(); }
+} else {
+  assert(mode === 'run' && (feature === 'doctor' || Object.hasOwn(journeys, feature)), 'Expected run doctor or a mapped journey');
+  assert(process.argv.length === 4 || (feature === 'doctor' && process.argv.length === 5 && process.argv[4] === '--hold'),
+    'Only run doctor accepts --hold');
+  await run(feature);
+}

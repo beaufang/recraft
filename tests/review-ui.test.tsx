@@ -546,7 +546,7 @@ describe('card gallery and list', () => {
       await flush();
       expect(root.querySelector<HTMLSelectElement>('select[aria-label="卡片状态"]')?.value).toBe(filter);
       expect(tiles()).toHaveLength(count);
-      await act(() => button('返回主页').click());
+      await act(() => button('返回').click());
     }
     await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
     await flush();

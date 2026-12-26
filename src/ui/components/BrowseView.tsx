@@ -65,7 +65,7 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
   return <main class="recraft-session recraft-browser">
     <header class="recraft-row recraft-browse-head">
       <button onClick={single && current ? () => setSingle(false) : home}>
-        <Icon name="arrow-left" />{single && current ? '返回' : '返回主页'}
+        <Icon name="arrow-left" />返回
       </button>
       <div class="recraft-layout" role="group" aria-label="浏览方式">
         {([['cards', '卡片', 'layout-grid'], ['list', '列表', 'list'], ['single', '单卡', 'square']] as const)
@@ -138,7 +138,7 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
       : <section class="recraft-empty">
         <h2>{searching ? '正在搜索…' : cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
         {cards.length > 0 && <button class="mod-cta" onClick={clearFilters}>查看全部卡片</button>}
-        <button onClick={home}>返回主页</button>
+        <button onClick={home}>返回</button>
       </section>}
   </main>;
 }

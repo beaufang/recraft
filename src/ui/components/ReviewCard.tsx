@@ -129,7 +129,7 @@ export function ReviewCard(props: Props) {
 
   return <>
     <header class="recraft-row recraft-topbar">
-      <button disabled={busy} onClick={home} aria-label="返回主页"><Icon name="arrow-left" /><span>返回主页</span></button>
+      <button disabled={busy} onClick={home} aria-label="返回"><Icon name="arrow-left" /><span>返回</span></button>
       <span class="recraft-session-name">{props.scopeLabel}</span>
       <span class="recraft-counter">{counter}</span>
       <div class="recraft-row">

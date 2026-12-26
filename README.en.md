@@ -1,6 +1,6 @@
 # Recraft
 
-[简体中文](README.md) · [Download Recraft](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip) · [Release notes](https://github.com/beaufang/recraft/releases)
+[简体中文](README.md) · [Release notes](https://github.com/beaufang/recraft/releases)
 
 Turn your Obsidian notes into questions you can answer from memory. Each card is a Markdown note you can edit, link, rename and keep. FSRS-6 schedules the next review based on your ratings.
 
@@ -8,14 +8,13 @@ Turn your Obsidian notes into questions you can answer from memory. Each card is
 
 ## Get started
 
-1. Use Obsidian 1.8.0 or later. Extract [recraft.zip](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip) and place the included `recraft` folder in your vault’s `.obsidian/plugins/` directory.
-2. Reload Obsidian and enable Recraft under Community plugins. Run `Recraft: Open review workspace`.
-3. Choose **新建卡片** to write a question and answer in the native editor. A blank template starts as a draft. In **草稿**, choose **加入复习** to add the finished card to your queue.
-4. Choose **复习 → 开始复习**. Try to recall the answer before revealing it. Press H for a hint, Space to reveal the next part or A to expand everything. Rate with 1–4. Press Z to undo the last rating.
+Use Obsidian 1.8.0 or later. Once listed, search for **Recraft** under **Settings → Community plugins → Browse**, then install and enable it. Check for updates from the same settings page. If Recraft is not listed yet, manual releases are available on [GitHub](https://github.com/beaufang/recraft/releases).
+
+1. Run `Recraft: Open review workspace`.
+2. Choose **新建卡片** to write a question and answer in the native editor. A blank template starts as a draft. In **草稿**, choose **加入复习** to add the finished card to your queue.
+3. Choose **复习 → 开始复习**. Try to recall the answer before revealing it. Press H for a hint, Space to reveal the next part or A to expand everything. Rate with 1–4. Press Z to undo the last rating.
 
 To turn a passage into an answer, select it and run `Recraft: Create flashcard from selection`. To enroll a complete Q&A note, use `Recraft: Add current note as card`.
-
-To update manually, download the latest package and replace only `main.js`, `manifest.json` and `styles.css`. Keep your settings and review logs.
 
 ## Work with your notes
 

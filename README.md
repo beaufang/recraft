@@ -4,9 +4,9 @@
 
 Recraft 是一款 Obsidian 间隔复习插件。每张卡片都是一篇 Markdown 笔记。你在熟悉的编辑器里写问题、补例子、连回原文，Recraft 根据每次回忆的结果，用 FSRS-6 安排下一次复习。
 
-Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Markdown file. Write a question, recall the answer, then reveal hints and check your reasoning. FSRS-6 schedules your next review. You can also browse freely without changing your schedule. [Read the English guide](README.en.md).
+Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Markdown file. Write a question, recall the answer, then reveal hints and check your reasoning. FSRS-6 schedules your next review. You can also browse freely without changing your schedule.
 
-[**下载最新版**](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip)　·　[安装与上手](#安装与上手)　·　[更新日志](CHANGELOG.md)　·　[所有版本](https://github.com/beaufang/recraft/releases)
+[安装与上手](#安装与上手)　·　[更新日志](CHANGELOG.md)　·　[English](#installation-and-usage)
 
 ![在 Recraft 卡片库中浏览学习方法、用户研究和阅读笔记，答案默认折叠](docs/images/cards.png)
 
@@ -43,13 +43,11 @@ Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Mar
 
 需要 **Obsidian 1.8.0 或更高版本**。支持桌面端和移动端。
 
-1. 下载 [recraft.zip](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip)，解压得到 `recraft` 文件夹。
-2. 把整个文件夹放进当前库的 `.obsidian/plugins/`。确认 `.obsidian/plugins/recraft/main.js` 与 `manifest.json`、`styles.css` 位于同一层。
-3. 重新加载 Obsidian，在「设置 → 第三方插件」里启用 **Recraft**。打开命令面板，运行 `Recraft: Open review workspace`。
+**社区安装**　上架后，在「设置 → 第三方插件 → 浏览」中搜索 **Recraft**，安装并启用。后续可在第三方插件设置中检查更新。
 
-手动更新时，重新下载上面的最新版，只替换这三个文件，保留原来的设置和 `logs/` 目录。需要旧版时可到 [发布记录](https://github.com/beaufang/recraft/releases) 选择对应版本。
+如果在社区列表里暂时搜不到，可以前往 [GitHub Releases](https://github.com/beaufang/recraft/releases) 手动安装。
 
-已使用 BRAT 的用户也可以通过仓库名 `beaufang/recraft` 添加插件。
+启用后，打开命令面板，运行 `Recraft: Open review workspace`。
 
 ### 试做第一张卡片
 
@@ -102,10 +100,22 @@ Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Mar
 <summary><strong>停用插件、换设备或使用外部 AI 时，数据在哪里？</strong></summary>
 
 - 问答保存在 Markdown 正文中。卡片身份和复习状态放在顶部的 `sr_*` 属性里，可用 Obsidian Properties 和 Bases 查看。保留唯一的 `sr_id`，移动或重命名卡片后仍能关联历史。
-- 评分历史按设备分开保存在 `.obsidian/plugins/recraft/logs/`。换设备时，如果想看到完整洞察，请让同步工具同时覆盖日志和插件设置。重装前请备份这些文件。
+- 插件通过扫描库内笔记的元数据识别卡片，用本地随机生成的设备标识区分日志。评分历史按设备分开保存在 `.obsidian/plugins/recraft/logs/`。换设备时，如果想看到完整洞察，请让同步工具同时覆盖日志和插件设置。重装前请备份这些文件。
 - Recraft 本身不发起网络请求，也不内置 AI 服务。「复制制卡规范」只将文本写入剪贴板。用外部工具批量制卡时，可按 [Markdown 制卡规范](docs/ai-card-spec.md) 生成草稿，再逐张审阅。
 
 </details>
+
+## Installation and usage
+
+Recraft works on desktop and mobile with Obsidian 1.8.0 or later. Once the plugin is listed, open **Settings → Community plugins → Browse**, search for **Recraft**, then select **Install** and **Enable**. Use **Check for updates** in the same settings panel for future releases.
+
+1. **Create a card.** Select a passage in a note and run `Recraft: Create flashcard from selection`. The passage becomes the answer. Write a question above it in the native editor. Keep the properties at the top of the file.
+2. **Review it.** Run `Recraft: Open review workspace`. Open **草稿** (Drafts), choose **加入复习** (Add to review), then **复习 → 开始复习** (Start review). Recall the answer before pressing Space. Rate your recall with 1–4 or undo the last rating with Z.
+3. **Browse without scheduling.** Run `Recraft: Browse cards without scheduling`. Search by question, filename or tag. Open a card to reveal its answer, swipe between cards on mobile, or open the original note to revise it. Browsing never records a rating.
+
+**Privacy.** Recraft scans vault metadata to find cards. It stores scheduling data in note properties and keeps a random local device identifier to separate review logs. It makes no network requests. The optional copy command writes the card format to your clipboard only when you invoke it.
+
+[Full English guide](README.en.md) · [Release history](https://github.com/beaufang/recraft/releases)
 
 ---
 

@@ -5,7 +5,15 @@ import {
   type CardStatus,
   type FsrsCardState,
   type FsrsLearningState,
+  type ReviewOutcome,
 } from '../core';
+
+export class CardConflictError extends Error {
+  constructor(message = 'Review changed.') {
+    super(message);
+    this.name = 'CardConflictError';
+  }
+}
 
 export const SR_KEYS = {
   status: 'sr_status',
@@ -101,8 +109,14 @@ export async function writeCardSchedulingState(
   file: TFile,
   nextState: FsrsCardState,
   status: CardStatus = 'active',
+  expected?: FsrsCardState | null,
 ): Promise<void> {
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    if (expected !== undefined) {
+      const current = readCardFrontmatter(fm);
+      if (current?.status !== 'active' || current.fsrs?.due !== expected?.due
+        || current.fsrs?.lastReview !== expected?.lastReview) throw new CardConflictError();
+    }
     fm[SR_KEYS.status] = status;
     fm[SR_KEYS.due] = nextState.due;
     fm[SR_KEYS.state] = nextState.state;
@@ -112,6 +126,36 @@ export async function writeCardSchedulingState(
     fm[SR_KEYS.lapses] = nextState.lapses;
     fm[SR_KEYS.lastReview] = nextState.lastReview;
   });
+}
+
+export async function commitCardReview(
+  app: App,
+  file: TFile,
+  expected: FsrsCardState | null,
+  compute: (current: ParsedFrontmatterCard) => ReviewOutcome,
+): Promise<{ outcome: ReviewOutcome; current: ParsedFrontmatterCard }> {
+  let result: { outcome: ReviewOutcome; current: ParsedFrontmatterCard } | null = null;
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    const current = readCardFrontmatter(fm);
+    if (current?.status !== 'active' || current.fsrs?.due !== expected?.due
+      || current.fsrs?.lastReview !== expected?.lastReview) {
+      throw new CardConflictError();
+    }
+    const outcome = compute(current);
+    fm[SR_KEYS.status] = 'active';
+    fm[SR_KEYS.due] = outcome.nextState.due;
+    fm[SR_KEYS.state] = outcome.nextState.state;
+    fm[SR_KEYS.stability] = outcome.nextState.stability;
+    fm[SR_KEYS.difficulty] = outcome.nextState.difficulty;
+    fm[SR_KEYS.reps] = outcome.nextState.reps;
+    fm[SR_KEYS.lapses] = outcome.nextState.lapses;
+    fm[SR_KEYS.lastReview] = outcome.nextState.lastReview;
+    result = { outcome, current };
+  });
+  if (!result) {
+    throw new CardConflictError();
+  }
+  return result;
 }
 
 export async function writeCardStatus(
@@ -128,4 +172,39 @@ export async function writeCardStatus(
       delete fm[SR_KEYS.note];
     }
   });
+}
+
+export function readLatestCardFrontmatter(app: App, file: TFile): ParsedFrontmatterCard | null {
+  return readCardFrontmatter(app.metadataCache.getFileCache(file)?.frontmatter);
+}
+
+export async function writeCardDueDate(app: App, file: TFile, nextDue: string, expectedDue?: string): Promise<void> {
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    if (expectedDue !== undefined && (fm[SR_KEYS.status] !== 'active' || fm[SR_KEYS.state] !== 'review'
+      || fm[SR_KEYS.due] !== expectedDue)) throw new Error('Due date changed.');
+    fm[SR_KEYS.due] = nextDue;
+  });
+}
+
+function scalarText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  return typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+    ? String(value) : '';
+}
+
+export function extractCardProperties(
+  frontmatter: Record<string, unknown> | undefined,
+): Record<string, string | readonly string[]> {
+  const entries: [string, string | string[]][] = [];
+  for (const [key, value] of Object.entries(frontmatter ?? {})) {
+    if (key === 'position' || key.startsWith('sr_')) continue;
+    if (Array.isArray(value)) {
+      const items = value.map(scalarText).filter(Boolean);
+      if (items.length) entries.push([key, items]);
+    } else {
+      const item = scalarText(value);
+      if (item) entries.push([key, item]);
+    }
+  }
+  return Object.fromEntries(entries);
 }

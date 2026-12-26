@@ -1,16 +1,12 @@
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import { render } from 'preact';
-import type { CardRecord, RecraftSettings } from '../../core';
+import type { NavigationRequest, RecraftViewHost, WorkspaceTab } from '../host';
 import { App } from '../App';
 
 export const RECRAFT_VIEW_TYPE = 'recraft-workspace-view';
 
-export interface RecraftViewHost {
-  getSettings(): RecraftSettings;
-  getCards(): readonly CardRecord[];
-}
-
 export class RecraftView extends ItemView {
+  private navigationRequest?: NavigationRequest;
   private mountEl: HTMLElement | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly host: RecraftViewHost) {
@@ -45,6 +41,11 @@ export class RecraftView extends ItemView {
     await Promise.resolve();
   }
 
+  navigateTo(tab: WorkspaceTab, panel?: NavigationRequest['panel']): void {
+    this.navigationRequest = { tab, panel };
+    this.renderView();
+  }
+
   renderView(): void {
     if (!this.mountEl) {
       return;
@@ -54,7 +55,9 @@ export class RecraftView extends ItemView {
         app={this.app}
         cards={this.host.getCards()}
         settings={this.host.getSettings()}
-        now={new Date()}
+        host={this.host}
+        contentRevision={this.host.getContentRevision()}
+        navigationRequest={this.navigationRequest}
       />,
       this.mountEl,
     );

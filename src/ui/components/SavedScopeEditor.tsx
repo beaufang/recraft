@@ -1,0 +1,68 @@
+import { useState } from 'preact/hooks';
+import type { SavedScope } from '../../core';
+import { createScopeId, parseScopeFields, priorities } from '../scopes';
+
+export function SavedScopeEditor({ scope, save, close }: {
+  scope?: SavedScope; save: (scope: SavedScope) => Promise<void>; close: () => void;
+}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rule = scope?.rule;
+  function submit(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const field = (name: string) => {
+      const value = data.get(name);
+      return typeof value === 'string' ? value.trim() : '';
+    };
+    const name = field('name');
+    if (!name) return setError('请填写范围名称。');
+    const retentionRaw = field('retention');
+    let desiredRetention: number | undefined;
+    if (retentionRaw) {
+      const parsedRetention = Number(retentionRaw);
+      if (!Number.isFinite(parsedRetention) || parsedRetention < 0.7 || parsedRetention > 0.97) {
+        return setError('目标保持率需在 0.70 到 0.97 之间。');
+      }
+      desiredRetention = parsedRetention;
+    }
+    const priority = field('priority');
+    try {
+      const result: SavedScope = {
+        id: scope?.id ?? createScopeId(), name,
+        rule: parseScopeFields(field('links'), field('tags'), field('paths'), field('properties')),
+        priority: priority === 'high' || priority === 'low' ? priority : 'normal',
+        desiredRetention,
+        paused: data.has('paused'),
+      };
+      setError('');
+      setBusy(true);
+      void save(result).finally(() => setBusy(false));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+  return <form class="recraft-column recraft-panel" onSubmit={event => {
+    event.preventDefault();
+    submit(event.currentTarget);
+  }}>
+    <h2>{scope ? '编辑范围' : '新建范围'}</h2>
+    <label>名称<input autoFocus name="name" required defaultValue={scope?.name} /></label>
+    <div class="recraft-muted">同类条件用逗号分隔，任意一项匹配即可。不同类条件须同时满足。全部留空会匹配所有卡片。</div>
+    <label>双链<input name="links" placeholder="[[项目 A]], [[项目 B]]" defaultValue={rule?.links?.join(', ')} /></label>
+    <label>标签<input name="tags" placeholder="#架构, #设计" defaultValue={rule?.tags?.join(', ')} /></label>
+    <label>路径前缀<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
+    <label>属性（每行一条，全部匹配）<textarea name="properties" placeholder="type=concept"
+      defaultValue={Object.entries(rule?.properties ?? {}).map(pair => pair.join('=')).join('\n')} /></label>
+    <label>优先级<select name="priority">
+      {Object.entries(priorities).map(([key, label]) => <option selected={key === (scope?.priority ?? 'normal')} key={key} value={key}>{label}</option>)}
+    </select></label>
+    <label>目标保持率（可选，0.70–0.97）<input name="retention" type="number" min="0.7" max="0.97"
+      step="any" defaultValue={scope?.desiredRetention} /></label>
+    <label class="recraft-row"><input type="checkbox" name="paused" defaultChecked={scope?.paused} />暂停范围</label>
+    {error && <div role="alert">{error}</div>}
+    <div class="recraft-row">
+      <button class="mod-cta" disabled={busy}>保存范围</button>
+      <button type="button" onClick={close}>取消</button>
+    </div>
+  </form>;
+}

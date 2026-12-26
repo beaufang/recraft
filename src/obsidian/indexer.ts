@@ -1,6 +1,6 @@
-import type { App, TFile } from 'obsidian';
+import type { App, CachedMetadata, TFile } from 'obsidian';
 import type { CardRecord, RecraftSettings } from '../core';
-import { readCardFrontmatter } from './frontmatter';
+import { extractCardProperties, readCardFrontmatter } from './frontmatter';
 import { isExcludedVaultPath } from './paths';
 
 function extractTags(frontmatter: Record<string, unknown> | undefined, inlineTags: readonly string[]): string[] {
@@ -39,6 +39,18 @@ function extractWikilinkTargets(value: unknown, out: Set<string>): void {
   }
 }
 
+export function extractOutgoingLinks(cache: CachedMetadata | null): string[] {
+  const targets = new Set<string>();
+  for (const { link } of cache?.links ?? []) {
+    const target = link.replace(/[|#].*$/, '').trim();
+    if (target) targets.add(target);
+  }
+  for (const [key, value] of Object.entries(cache?.frontmatter ?? {})) {
+    if (!key.startsWith('sr_') && key !== 'position') extractWikilinkTargets(value, targets);
+  }
+  return [...targets];
+}
+
 export function scanVaultCards(app: App, settings: RecraftSettings): CardRecord[] {
   const cards: CardRecord[] = [];
   for (const file of app.vault.getMarkdownFiles()) {
@@ -62,15 +74,6 @@ export function readCardRecord(app: App, file: TFile, settings: RecraftSettings)
   }
 
   const inlineTags = (cache?.tags ?? []).map(item => item.tag);
-  const linkSet = new Set<string>();
-  for (const link of cache?.links ?? []) {
-    if (link.link) {
-      linkSet.add(link.link);
-    }
-  }
-  if (frontmatter) {
-    extractWikilinkTargets(frontmatter['categories'], linkSet);
-  }
 
   return {
     path: file.path,
@@ -81,6 +84,7 @@ export function readCardRecord(app: App, file: TFile, settings: RecraftSettings)
     retentionOverride: parsed.retentionOverride,
     questionOverride: parsed.questionOverride,
     tags: extractTags(frontmatter, inlineTags),
-    links: Array.from(linkSet),
+    links: extractOutgoingLinks(cache),
+    properties: extractCardProperties(frontmatter),
   };
 }

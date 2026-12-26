@@ -1,55 +1,57 @@
-import type { App as ObsidianApp } from 'obsidian';
-import { isCardDue, type CardRecord, type RecraftSettings } from '../core';
+import { useLayoutEffect, useState } from 'preact/hooks';
+import type { SavedScope } from '../core';
+import type { NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
+import { HubView } from './components/HubView';
+import { DraftTriageView } from './components/DraftTriageView';
+import { RewriteQueueView } from './components/RewriteQueueView';
+import { ReviewSessionView } from './components/ReviewSessionView';
+import { SmoothReschedulePanel } from './components/SmoothReschedulePanel';
+import { SavedScopeEditor } from './components/SavedScopeEditor';
 
-export interface AppProps {
-  readonly app: ObsidianApp;
-  readonly cards: readonly CardRecord[];
-  readonly settings: RecraftSettings;
-  readonly now: Date;
+export interface AppProps extends WorkspaceProps {
+  navigationRequest?: NavigationRequest;
 }
 
-export function App({ cards, settings, now }: AppProps) {
-  const dueCount = cards.filter(
-    card => card.status === 'active' && isCardDue(card.fsrs, now, settings.dayRolloverHour),
-  ).length;
-  const draftCount = cards.filter(card => card.status === 'draft').length;
-  const rewriteCount = cards.filter(card => card.status === 'rewrite').length;
+type Panel = { kind: 'scope'; scope?: SavedScope } | { kind: 'reschedule' };
+const globalSession: SessionOptions = { scope: { kind: 'all' }, label: '全局混合', budget: { kind: 'unlimited' } };
 
-  return (
-    <div class="recraft-root">
-      <div class="recraft-progress-track">
-        <div class="recraft-progress-fill" />
-      </div>
-      <main class="recraft-stage">
-        <header class="recraft-zen-header">
-          <div>
-            <h1 class="recraft-title">Recraft</h1>
-            <p class="recraft-subtitle">沉静专注的活知识间隔复习工作台（FSRS-6）</p>
-          </div>
-        </header>
+export function App(props: AppProps) {
+  const [tab, setTab] = useState<WorkspaceTab>('hub');
+  const [session, setSession] = useState(globalSession);
+  const [panel, setPanel] = useState<Panel>();
+  const close = () => setPanel(undefined);
+  function navigate(next: WorkspaceTab) {
+    close();
+    setTab(next);
+  }
+  const { navigationRequest, settings, host } = props;
+  useLayoutEffect(() => {
+    if (!navigationRequest) return;
+    if (navigationRequest.tab === 'review') {
+      if (tab === 'review') return;
+      setSession(globalSession);
+    }
+    navigate(navigationRequest.tab);
+    if (navigationRequest.panel) setPanel({ kind: navigationRequest.panel });
+  }, [navigationRequest]);
 
-        <section class="recraft-metrics" aria-label="卡片队列概览">
-          <div class="recraft-metric">
-            <span class="recraft-metric-value">{dueCount}</span>
-            <span class="recraft-metric-label">今日待复习</span>
-          </div>
-          <div class="recraft-metric">
-            <span class="recraft-metric-value">{draftCount}</span>
-            <span class="recraft-metric-label">草稿待审（draft）</span>
-          </div>
-          <div class="recraft-metric">
-            <span class="recraft-metric-value">{rewriteCount}</span>
-            <span class="recraft-metric-label">待修订（rewrite）</span>
-          </div>
-        </section>
+  async function save(scope: SavedScope) {
+    const scopes = settings.savedScopes;
+    const saved = await host.updateSettings({ savedScopes: panel?.kind === 'scope' && panel.scope
+      ? scopes.map(item => item.id === scope.id ? scope : item) : [...scopes, scope] });
+    if (saved) close();
+  }
 
-        {cards.length === 0 ? (
-          <div class="recraft-empty">
-            <p>当前库中尚无 Recraft 闪卡。</p>
-            <p>在任意笔记的 Frontmatter 中添加 sr_status: active（或 draft）即可开始。</p>
-          </div>
-        ) : null}
-      </main>
-    </div>
-  );
+  return <div class="recraft-root">
+    {tab === 'review'
+      ? <ReviewSessionView {...props} options={session} home={() => navigate('hub')} />
+      : <HubView {...props} tab={tab} navigate={navigate}
+        start={options => { setSession(options); navigate('review'); }}
+        editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}>
+        {tab === 'drafts' ? <DraftTriageView {...props} />
+          : tab === 'rewrite' ? <RewriteQueueView {...props} />
+          : panel?.kind === 'scope' ? <SavedScopeEditor scope={panel.scope} save={save} close={close} />
+          : panel?.kind === 'reschedule' ? <SmoothReschedulePanel {...props} close={close} /> : null}
+      </HubView>}
+  </div>;
 }

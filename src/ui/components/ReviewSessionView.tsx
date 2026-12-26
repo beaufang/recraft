@@ -1,0 +1,116 @@
+import { Component } from 'obsidian';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { buildReviewQueue, isBudgetReached, type CardRecord, type FsrsCardState, type ReviewOutcome } from '../../core';
+import type { SessionOptions, WorkspaceProps } from '../host';
+import { extendBudget, sessionPool, sessionProgress } from '../session';
+import { ReviewCard } from './ReviewCard';
+
+interface Props extends WorkspaceProps {
+  options: SessionOptions;
+  home: () => void;
+}
+
+export function ReviewSessionView(props: Props) {
+  const { cards, settings, host, home, options } = props;
+  const { scope, label } = options;
+  const [start] = useState(() => new Date());
+  const [now, setNow] = useState(start);
+  const [queueTime, setQueueTime] = useState(start);
+  const [budget, setBudget] = useState(options.budget);
+  const [done, setDone] = useState(0);
+  const [ended, setEnded] = useState(false);
+  const [leech, setLeech] = useState<CardRecord>();
+  const [current, setCurrent] = useState<CardRecord>();
+  const [busy, setBusy] = useState(false);
+  const [writingPath, setWritingPath] = useState<string>();
+  const [order] = useState(() => new Map(buildReviewQueue(cards, settings, start, { scope }).items
+    .map(({ card }, index) => [card.path, index])));
+  const [reviewed] = useState(() => new Map<string, FsrsCardState>());
+  const [again] = useState(() => new Map<string, number>());
+  const pool = useMemo(() => sessionPool(cards, settings, scope, queueTime, reviewed, order),
+    [cards, settings, scope, queueTime, reviewed, order]);
+  const remaining = pool.ready.length + pool.waiting.length;
+  const reached = isBudgetReached(budget, done, start, now);
+  const next = pool.ready[0]?.card;
+  const pending = pool.waiting[0];
+  const wakeAt = pending?.fsrs ? Date.parse(pending.fsrs.due) : Infinity;
+  const selected = pool.ready.find(item => item.card.path === current?.path)?.card
+    ?? pool.waiting.find(item => item.path === current?.path);
+  const card = busy ? current : selected ?? next;
+  const writing = !!card && writingPath === card.path;
+  // Let an in-flight rating or dictated note finish when the time budget expires.
+  const complete = ended || (reached && !busy && !writing) || (!card && !pending);
+  const active = !leech && !complete && !!card;
+  const progress = sessionProgress(budget, done, remaining, now.getTime() - start.getTime());
+
+  useLayoutEffect(() => {
+    if (!busy && current !== card) setCurrent(card);
+  }, [busy, current, card]);
+  useEffect(() => {
+    if (complete || leech || (budget.kind !== 'minutes' && (card || !pending))) return;
+    const timer = new Component();
+    timer.load();
+    timer.registerInterval(window.setInterval(() => {
+      const tick = new Date();
+      if (budget.kind === 'minutes') setNow(tick);
+      if (tick.getTime() >= wakeAt) setQueueTime(tick);
+    }, 1000));
+    return () => timer.unload();
+  }, [complete, leech, budget, !!card, wakeAt]);
+
+  function advance(previous: CardRecord, result?: ReviewOutcome) {
+    if (result) {
+      reviewed.set(previous.path, result.nextState);
+      const misses = (again.get(previous.path) ?? 0) + Number(result.grade === 1);
+      again.set(previous.path, misses);
+      if (result.isLeech || (result.grade === 1 && misses === 2)) setLeech(previous);
+    }
+    setWritingPath(undefined);
+    setCurrent(undefined);
+    setDone(value => value + 1);
+    const updated = new Date();
+    setNow(updated);
+    setQueueTime(updated);
+  }
+
+  return <main class="recraft-session">
+    <progress aria-label="会期进度" class="recraft-progress" max={1} value={complete ? 1 : progress} />
+    {active && card ? <ReviewCard key={done + ':' + card.path} {...props} card={card}
+      counter={label + ' · ' + done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张')}
+      writing={writing} setWriting={open => setWritingPath(open ? card.path : undefined)}
+      advance={advance} busy={busy} setBusy={setBusy} /> :
+      <section class="recraft-empty">
+        {leech ? <>
+          <h2>这张卡可能需要换个问法</h2>
+          <p>{leech.title}</p>
+          <div class="recraft-row">
+            <button disabled={busy} onClick={() => {
+              setBusy(true);
+              void host.updateCardStatus(leech.path, 'rewrite').then(ok => {
+                if (ok) setLeech(undefined);
+              }).finally(() => setBusy(false));
+            }}>转入待修订</button>
+            <button class="mod-cta" disabled={busy} onClick={() => setLeech(undefined)}>继续复习</button>
+          </div>
+        </> : complete ? <>
+          <h2>{settings.vacationMode ? '假期中，复习已暂停' : reached ? '已完成本轮预算' : '本轮已结束'}</h2>
+          <p>本轮已处理 {done} 张</p>
+          {remaining > 0 && <button class="mod-cta" onClick={() => {
+            setBudget(extendBudget(done));
+            const updated = new Date();
+            setNow(updated);
+            setQueueTime(updated);
+            setEnded(false);
+          }}>再来 5 张</button>}
+          <button onClick={home}>返回工作台</button>
+        </> : pending && <>
+          <h2>还有 {pool.waiting.length} 张稍后巩固</h2>
+          <p>下一张将在 {new Date(pending.fsrs!.due).toLocaleTimeString()} 到期。</p>
+          <div class="recraft-row">
+            <button class="mod-cta" onClick={() => setCurrent(pending)}>提前巩固</button>
+            <button onClick={() => setEnded(true)}>结束本轮</button>
+          </div>
+        </>}
+      </section>}
+  </main>;
+}

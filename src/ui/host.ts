@@ -1,0 +1,51 @@
+import type { App, WorkspaceLeaf } from 'obsidian';
+import type {
+  AdHocScope, CardRecord, CardStatus, ContextLink, FsrsCardState, RecraftSettings,
+  ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget,
+} from '../core';
+
+export type WorkspaceTab = 'hub' | 'review' | 'drafts' | 'rewrite';
+
+export interface NavigationRequest {
+  tab: WorkspaceTab;
+  panel?: 'scope' | 'reschedule';
+}
+
+export interface SubmitReviewInput {
+  cardPath: string;
+  grade: ReviewGrade;
+  previous: FsrsCardState | null;
+  effectiveRetention: number;
+  durationMs: number;
+}
+
+export interface RecraftViewHost {
+  getSettings(): RecraftSettings;
+  updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
+  getCards(): readonly CardRecord[];
+  getContentRevision(): number;
+  getViewLeaf(): WorkspaceLeaf;
+  readCardMarkdown(cardPath: string): Promise<string | null>;
+  resolveContextLinks(cardPath: string): ContextLink[];
+  submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null>;
+  updateCardStatus(cardPath: string, status: CardStatus, note?: string): Promise<boolean>;
+  applySmoothReschedule(plan: ReschedulePlan): Promise<number>;
+  openCardForEdit(cardPath: string): Promise<void>;
+  openContextNote(notePath: string): Promise<void>;
+  openCreateCardModal(): void;
+  copyAiSpec(): Promise<void>;
+}
+
+export interface WorkspaceProps {
+  app: App;
+  host: RecraftViewHost;
+  cards: readonly CardRecord[];
+  settings: RecraftSettings;
+  contentRevision: number;
+}
+
+export interface SessionOptions {
+  scope: AdHocScope;
+  label: string;
+  budget: SessionBudget;
+}

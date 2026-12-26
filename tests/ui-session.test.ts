@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { buildReviewQueue, DEFAULT_SETTINGS, matchesScopeRule } from '../src/core';
+import { extendBudget, sessionPool, sessionProgress } from '../src/ui/session';
+import { createScopeId, parseScopeFields } from '../src/ui/scopes';
+import { card, now, review, scope } from './core-fixtures';
+
+const all = { kind: 'all' } as const;
+const due = new Date(now.getTime() + 60_000);
+const step = review({ state: 'learning', due: due.toISOString() });
+const learner = card('Short', { fsrs: step, tags: ['focus'] });
+const reviewed = new Map([[learner.path, { ...step, learningStep: 1 }]]);
+
+describe('review session', () => {
+  it('waits for an exact step, preserving the memory-only learning step after reindexing', () => {
+    const cards = [card('New'), learner];
+    const pool = sessionPool(cards, DEFAULT_SETTINGS, all, now, reviewed, new Map());
+    expect(pool.ready.map(item => item.card.title)).toEqual(['New']);
+    expect(pool.waiting[0]?.fsrs?.learningStep).toBe(1);
+    const later = sessionPool(cards, DEFAULT_SETTINGS, all, due, reviewed, new Map());
+    expect(later.waiting).toEqual([]);
+    expect(later.ready[0]?.card.fsrs?.learningStep).toBe(1);
+    expect(learner.fsrs?.learningStep).toBeUndefined();
+  });
+
+  it('uses the new state after a remote review and never brings a paused step forward', () => {
+    const changed = card('Short', { fsrs: { ...step, lastReview: now.toISOString() } });
+    expect(sessionPool([changed], DEFAULT_SETTINGS, all, due, reviewed, new Map())
+      .ready[0]?.card.fsrs?.learningStep).toBeUndefined();
+    const paused = { ...DEFAULT_SETTINGS, savedScopes: [scope('s', { tags: ['focus'] }, { paused: true })] };
+    expect(sessionPool([learner], paused, all, now, reviewed, new Map()).waiting).toEqual([]);
+    expect(sessionPool([learner], DEFAULT_SETTINGS, { kind: 'tag', tag: 'other' }, now, reviewed, new Map())
+      .waiting).toEqual([]);
+    expect(sessionPool([learner], { ...DEFAULT_SETTINGS, vacationMode: true }, all, now, reviewed, new Map())
+      .waiting).toEqual([]);
+  });
+
+  it('does not continually push an interleaved new card back as reviews are completed', () => {
+    const cards = [card('A', { fsrs: review() }), card('B', { fsrs: review() }), card('New')];
+    const settings = { ...DEFAULT_SETTINGS, newCardInterleaveRatio: 1 };
+    const order = new Map(buildReviewQueue(cards, settings, now).items.map((item, i) => [item.card.path, i]));
+    const pool = sessionPool(cards.slice(1), settings, all, now, new Map(), order);
+    expect(pool.ready.map(item => item.card.title)).toEqual(['New', 'B']);
+  });
+
+  it('extends from actual completions and measures time, count and unlimited progress independently', () => {
+    expect(extendBudget(13)).toEqual({ kind: 'count', limit: 18 });
+    expect(sessionProgress(extendBudget(5), 5, 12, 0)).toBe(0.5);
+    expect(sessionProgress({ kind: 'minutes', limit: 5 }, 12, 8, 150_000)).toBe(0.5);
+    expect(sessionProgress({ kind: 'unlimited' }, 2, 6, 0)).toBe(0.25);
+    expect(sessionProgress({ kind: 'unlimited' }, 0, 0, 0)).toBe(0);
+  });
+});
+
+describe('scope editor', () => {
+  it('keeps spaces, nested tags and equals signs in property values', () => {
+    const rule = parseScopeFields('[[Topic A]]，[[B]]', '#api, #ui', 'Cards/', 'type=example\nquery = id=42');
+    expect(matchesScopeRule(card('Cards/Example', {
+      links: ['Topic A'], tags: ['api/tools'], properties: { type: 'example', query: 'id=42' },
+    }), rule)).toBe(true);
+  });
+  it('rejects broken property filters instead of making a scope global', () => {
+    for (const input of ['key', '=value', 'type =  ']) expect(() => parseScopeFields('', '', '', input)).toThrow();
+  });
+  it('generates unique non-empty scope ids safely', () => {
+    const first = createScopeId();
+    const second = createScopeId();
+    expect(first.length).toBeGreaterThan(8);
+    expect(second.length).toBeGreaterThan(8);
+    expect(first).not.toBe(second);
+  });
+});

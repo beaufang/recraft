@@ -1,0 +1,76 @@
+import { requireApiVersion, type App, type DataAdapter } from 'obsidian';
+import { mergeReviewLogs, parseReviewLogJsonl, serializeReviewLogEntry, type ReviewLogEntry } from '../core';
+
+const DEVICE_KEY = 'recraft-device-id';
+
+export function getOrCreateDeviceId(app: App): string {
+  const stored: unknown = requireApiVersion('1.8.7')
+    ? app.loadLocalStorage(DEVICE_KEY)
+    : window.localStorage.getItem(DEVICE_KEY);
+  if (typeof stored === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(stored)) return stored;
+
+  const random = typeof crypto !== 'undefined' ? crypto.randomUUID?.() : undefined;
+  const id = 'dev-' + (random ?? Array.from({ length: 32 }, () =>
+    Math.floor(Math.random() * 16).toString(16)).join(''));
+  if (requireApiVersion('1.8.7')) {
+    app.saveLocalStorage(DEVICE_KEY, id);
+  } else {
+    window.localStorage.setItem(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+async function ensureDirectory(adapter: DataAdapter, directory: string): Promise<void> {
+  if (await adapter.exists(directory)) return;
+  const parentEnd = directory.lastIndexOf('/');
+  if (parentEnd > 0) await ensureDirectory(adapter, directory.slice(0, parentEnd));
+  await adapter.mkdir(directory);
+}
+
+export class ReviewLogStore {
+  private readonly directory: string;
+  private pending = Promise.resolve(true);
+
+  constructor(private readonly app: App, pluginId = 'recraft') {
+    this.directory = `${app.vault.configDir}/plugins/${pluginId}/logs`;
+  }
+
+  getLogFilePath(): string {
+    return `${this.directory}/${getOrCreateDeviceId(this.app)}.jsonl`;
+  }
+
+  append(entry: ReviewLogEntry): Promise<boolean> {
+    // Serialize first-use directory creation and the read/write fallback.
+    this.pending = this.pending.then(async () => {
+      const { adapter } = this.app.vault;
+      const path = this.getLogFilePath();
+      const line = serializeReviewLogEntry(entry) + '\n';
+      await ensureDirectory(adapter, this.directory);
+      if (typeof adapter.append === 'function') {
+        await adapter.append(path, line);
+      } else {
+        const previous = await adapter.exists(path) ? await adapter.read(path) : '';
+        await adapter.write(path, previous + line);
+      }
+      return true;
+    }).catch(() => false);
+    return this.pending;
+  }
+
+  async readAllMerged(): Promise<ReviewLogEntry[]> {
+    await this.pending;
+    const { adapter } = this.app.vault;
+    if (!await adapter.exists(this.directory)) return [];
+    const { files } = await adapter.list(this.directory);
+    const shards: ReviewLogEntry[][] = [];
+    for (const path of files.sort()) {
+      if (!path.endsWith('.jsonl')) continue;
+      try {
+        shards.push(parseReviewLogJsonl(await adapter.read(path)));
+      } catch {
+        // Sync may remove a shard between listing and reading it.
+      }
+    }
+    return mergeReviewLogs(shards);
+  }
+}

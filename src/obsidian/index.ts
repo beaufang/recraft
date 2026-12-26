@@ -2,3 +2,8 @@ export * from './paths';
 export * from './frontmatter';
 export * from './markdown-host';
 export * from './indexer';
+export * from './context-resolver';
+export * from './leaf-manager';
+export * from './log-store';
+export * from './card-creator';
+export * from './ai-spec';

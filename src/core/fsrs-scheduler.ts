@@ -17,7 +17,7 @@ import {
   type StepUnit,
 } from 'ts-fsrs';
 import { FSRS6Model, migrateFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
-import type { FsrsCardState, FsrsLearningState, ReviewGrade } from './types';
+import { DEFAULT_SETTINGS, type FsrsCardState, type FsrsLearningState, type ReviewGrade } from './types';
 
 const fsrs6SchedulerDefinition = defineScheduler({
   model: FSRS6Model,
@@ -41,6 +41,7 @@ export interface SchedulerOptions {
   readonly relearningSteps?: readonly string[];
   readonly customWeights?: readonly number[] | null;
   readonly leechThreshold?: number;
+  readonly leechStep?: number;
 }
 
 export interface ReviewOutcome {
@@ -184,7 +185,7 @@ function buildOutcome(
   previousLastReview: string | null,
   now: Date,
   scheduled: ReturnType<ReturnType<typeof buildScheduler>['review']>,
-  leechThreshold: number,
+  options: SchedulerOptions,
 ): ReviewOutcome {
   const { card } = scheduled;
   const elapsedDays = previousLastReview
@@ -200,7 +201,10 @@ function buildOutcome(
     lastReview: now.toISOString(),
     learningStep: card.learningStep,
   };
-  const isLeech = card.lapses > previousLapses && card.lapses >= leechThreshold;
+  const { leechThreshold = DEFAULT_SETTINGS.leechThreshold, leechStep = DEFAULT_SETTINGS.leechStep } = options;
+  const isLeech = card.lapses > previousLapses
+    && card.lapses >= leechThreshold
+    && (card.lapses - leechThreshold) % Math.max(1, leechStep) === 0;
 
   return {
     grade,
@@ -220,7 +224,6 @@ export function previewReview(
 ): Record<ReviewGrade, ReviewOutcome> {
   const scheduler = buildScheduler(options);
   const inputCard = toSchedulerCard(scheduler, fsrs, cardId, now);
-  const threshold = options.leechThreshold ?? 4;
   const previousLapses = fsrs?.lapses ?? 0;
   const previousLastReview = fsrs?.lastReview ?? null;
 
@@ -231,7 +234,7 @@ export function previewReview(
       grade: toTsFsrsGrade(grade),
       now,
     });
-    outcomes[grade] = buildOutcome(grade, previousLapses, previousLastReview, now, result, threshold);
+    outcomes[grade] = buildOutcome(grade, previousLapses, previousLastReview, now, result, options);
   }
   return outcomes;
 }
@@ -256,7 +259,7 @@ export function applyReview(
     fsrs?.lastReview ?? null,
     now,
     result,
-    options.leechThreshold ?? 4,
+    options,
   );
 }
 
@@ -265,26 +268,39 @@ export function computeRetrievability(
   now: Date,
   options: SchedulerOptions = {},
 ): number {
-  if (!fsrs || fsrs.state === 'new' || fsrs.stability <= 0) {
-    return 0;
-  }
-  const scheduler = buildScheduler(options);
-  const elapsedDays = Math.max(0, (now.getTime() - new Date(fsrs.lastReview).getTime()) / 86_400_000);
-  return roundMetric(
-    scheduler.model.forgettingCurve(
+  return createRetrievabilityCalculator(now, options)(fsrs);
+}
+
+/** Share one FSRS model across a batch, without caching settings across sessions. */
+export function createRetrievabilityCalculator(now: Date, options: SchedulerOptions = {}) {
+  let scheduler: ReturnType<typeof buildScheduler> | undefined;
+  return (fsrs: FsrsCardState | null): number => {
+    if (!fsrs || fsrs.state === 'new' || fsrs.stability <= 0) return 0;
+    scheduler ??= buildScheduler(options);
+    const elapsedDays = Math.max(0, (now.getTime() - Date.parse(fsrs.lastReview)) / 86_400_000);
+    return roundMetric(scheduler.model.forgettingCurve(
       { stability: fsrs.stability, difficulty: fsrs.difficulty },
       elapsedDays,
-    ),
-  );
+    ));
+  };
+}
+
+function localRollover(now: Date, hour: number, offset: number): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hour);
+}
+
+export function getStudyDayStart(now: Date, dayRolloverHour: number): Date {
+  const today = localRollover(now, dayRolloverHour, 0);
+  return now < today ? localRollover(now, dayRolloverHour, -1) : today;
+}
+
+export function isCardOverdue(fsrs: FsrsCardState | null, now: Date, dayRolloverHour = 4): boolean {
+  return fsrs?.state === 'review' && new Date(fsrs.due) < getStudyDayStart(now, dayRolloverHour);
 }
 
 export function getStudyDayBoundary(now: Date, dayRolloverHour: number): Date {
-  const boundary = new Date(now);
-  boundary.setHours(dayRolloverHour, 0, 0, 0);
-  if (now.getTime() >= boundary.getTime()) {
-    boundary.setDate(boundary.getDate() + 1);
-  }
-  return boundary;
+  const today = localRollover(now, dayRolloverHour, 0);
+  return now < today ? today : localRollover(now, dayRolloverHour, 1);
 }
 
 export function isCardDue(fsrs: FsrsCardState | null, now: Date, dayRolloverHour = 4): boolean {

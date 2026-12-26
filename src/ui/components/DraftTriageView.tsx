@@ -1,0 +1,48 @@
+import { useState } from 'preact/hooks';
+import type { CardStatus } from '../../core';
+import type { WorkspaceProps } from '../host';
+import { RewriteForm, Sections, Topics, useCardContent } from './CardContent';
+import { MarkdownBlock } from './MarkdownBlock';
+
+export function DraftTriageView(props: WorkspaceProps) {
+  const drafts = props.cards.filter(item => item.status === 'draft');
+  const card = drafts[0];
+  const parsed = useCardContent(props, card);
+  const [writing, setWriting] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const { host, app } = props;
+  if (!card) return <section class="recraft-empty">
+    <h2>草稿已审完</h2>
+    <button onClick={() => void host.copyAiSpec()}>复制 AI 制卡规范</button>
+  </section>;
+
+  const change = (status: CardStatus, note?: string) => {
+    if (busy) return;
+    setBusy(true);
+    void host.updateCardStatus(card.path, status, note).then(ok => {
+      if (ok) setWriting(undefined);
+    }).finally(() => setBusy(false));
+  };
+  const block = { app, sourcePath: card.path };
+  return <section key={card.path} class="recraft-column recraft-triage">
+    <div class="recraft-muted">还有 {drafts.length} 张草稿 · {card.title}</div>
+    {parsed ? <>
+      <MarkdownBlock {...block} className="recraft-question" markdown={parsed.question} />
+      {parsed.hint && <MarkdownBlock {...block} markdown={'## 提示\n' + parsed.hint} />}
+      {!!parsed.keyPoints.length && <MarkdownBlock {...block}
+        markdown={'## 要点\n' + parsed.keyPoints.map(point => '- ' + point).join('\n')} />}
+      <Sections app={app} path={card.path} items={parsed.sections} />
+      <Topics card={card} />
+    </> : <p>{parsed === null ? '无法读取草稿，请检查原笔记。' : '正在读取…'}</p>}
+    <div class="recraft-actions">
+      {writing === card.path
+        ? <RewriteForm save={note => change('rewrite', note)} busy={busy} cancel={() => setWriting(undefined)} />
+        : <div class="recraft-row">
+          <button class="mod-cta" disabled={busy || !parsed} onClick={() => change('active')}>通过入池</button>
+          <button disabled={busy} onClick={() => setWriting(card.path)}>标待改</button>
+          <button disabled={busy} onClick={() => change('graduated')}>归档弃用</button>
+          <button onClick={() => void host.openCardForEdit(card.path)}>打开原笔记</button>
+        </div>}
+    </div>
+  </section>;
+}

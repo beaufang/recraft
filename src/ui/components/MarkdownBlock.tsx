@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { MarkdownHost } from '../../obsidian';
 
 export interface MarkdownBlockProps {
@@ -12,30 +12,35 @@ export interface MarkdownBlockProps {
 export function MarkdownBlock({ app, markdown, sourcePath, className }: MarkdownBlockProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) {
-      return;
-    }
+    if (!container) return;
+    // Isolate asynchronous renders so a late completion cannot clear the next card.
+    const target = container.createDiv();
     const host = new MarkdownHost(app);
-    let cancelled = false;
-
-    void host.render(markdown, container, sourcePath).then(() => {
-      if (cancelled) {
-        host.clear(container);
-      }
+    void host.render(markdown, target, sourcePath).catch(() => {
+      target.setText('暂时无法渲染此段内容。');
     });
-
     return () => {
-      cancelled = true;
-      host.clear(container);
+      host.clear(target);
+      target.remove();
     };
   }, [app, markdown, sourcePath]);
 
   return (
     <div
       ref={containerRef}
-      class={className ? `recraft-markdown-block ${className}` : 'recraft-markdown-block'}
+      class={'recraft-markdown-block ' + (className ?? '')}
+      onClickCapture={event => {
+        const target = event.target as Node | null;
+        if (!target?.instanceOf(Element)) return;
+        const link = target.closest('a.internal-link');
+        const href = link?.getAttribute('data-href') || link?.getAttribute('href');
+        if (!href) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void app.workspace.openLinkText(href, sourcePath, false);
+      }}
     />
   );
 }

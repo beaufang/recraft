@@ -1,0 +1,216 @@
+.recraft-session {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.recraft-session progress.recraft-progress {
+  display: block;
+  appearance: none;
+  flex: 0 0 2px;
+  width: 100%;
+  height: 2px;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  background: var(--rc-border);
+}
+
+.recraft-progress::-webkit-progress-bar {
+  background: var(--rc-border);
+}
+
+.recraft-progress::-webkit-progress-value {
+  background: var(--rc-accent);
+}
+
+.recraft-topbar {
+  padding: 12px var(--rc-gutter);
+  color: var(--rc-muted);
+  font-size: 0.8rem;
+}
+
+.recraft-topbar button {
+  font-size: inherit;
+}
+
+.recraft-root button kbd {
+  border: 0;
+  box-shadow: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  opacity: 0.72;
+  font-family: var(--font-monospace);
+  font-size: 0.8em;
+}
+
+.recraft-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.recraft-reading {
+  margin-block: auto;
+  padding-block: 40px;
+  flex-shrink: 0;
+}
+
+.recraft-markdown-block {
+  line-height: 1.8;
+  min-width: 0;
+}
+
+.recraft-markdown-block > div > :first-child {
+  margin-top: 0;
+}
+
+.recraft-markdown-block > div > :last-child {
+  margin-bottom: 0;
+}
+
+.recraft-markdown-block :is(pre, table) {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.recraft-markdown-block img {
+  max-width: 100%;
+}
+
+.recraft-question {
+  font-size: clamp(1.15rem, 2.1vw, 1.42rem);
+  line-height: 1.65;
+  font-weight: 500;
+}
+
+.recraft-check {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px;
+  min-height: 46px;
+  cursor: pointer;
+  border-radius: var(--rc-radius);
+}
+
+.recraft-check:hover {
+  background: var(--rc-hover);
+}
+
+.recraft-facts {
+  font-size: 0.85rem;
+  color: var(--rc-muted);
+  border-top: 1px solid var(--rc-border);
+  padding-top: 12px;
+}
+
+.recraft-facts summary {
+  cursor: pointer;
+}
+
+.recraft-facts .recraft-row {
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.recraft-actions {
+  background: var(--rc-bg);
+  padding-block: 12px 28px;
+  flex-shrink: 0;
+}
+
+.recraft-actions .recraft-row {
+  justify-content: center;
+}
+
+.recraft-controls {
+  min-height: 0;
+}
+
+.recraft-ratings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.recraft-ratings button {
+  min-height: 60px;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--rc-surface);
+  color: var(--rc-text);
+}
+
+.recraft-ratings small {
+  color: var(--rc-muted);
+  font-family: var(--font-monospace);
+}
+
+.recraft-rewrite input[type="text"] {
+  flex: 1;
+  min-width: 140px;
+  height: 42px;
+}
+
+.recraft-root .recraft-mobile {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .recraft-topbar {
+    gap: 0;
+    padding-block: 2px;
+  }
+
+  .recraft-topbar > div {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .recraft-topbar .recraft-desktop,
+  .recraft-root button kbd {
+    display: none;
+  }
+
+  .recraft-root .recraft-mobile {
+    display: inline-flex;
+  }
+
+  .recraft-reading {
+    padding-block: 16px;
+  }
+
+  .recraft-check {
+    align-items: center;
+    min-height: 54px;
+    padding-block: 12px;
+  }
+
+  .recraft-root .recraft-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-block: 8px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rc-border);
+  }
+
+  .recraft-ratings {
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .recraft-controls button {
+    flex-grow: 1;
+  }
+
+  .recraft-rewrite input[type="text"] {
+    flex-basis: 100%;
+    font-size: 1rem;
+  }
+}

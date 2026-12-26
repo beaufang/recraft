@@ -29,6 +29,8 @@ export interface CardRecord {
   readonly questionOverride?: string;
   readonly tags: readonly string[];
   readonly links: readonly string[];
+  /** Normalized scalar/list frontmatter, excluding scheduling fields (sr_*). */
+  readonly properties?: Readonly<Record<string, string | readonly string[]>>;
 }
 
 export interface RevealSection {
@@ -55,6 +57,7 @@ export interface ScopeRule {
   readonly links?: readonly string[];
   readonly tags?: readonly string[];
   readonly pathPrefixes?: readonly string[];
+  readonly properties?: Readonly<Record<string, string>>;
 }
 
 export interface SavedScope {
@@ -64,6 +67,77 @@ export interface SavedScope {
   readonly priority: FocusPriority;
   readonly desiredRetention?: number;
   readonly paused: boolean;
+}
+
+export type AdHocScope =
+  | { readonly kind: 'all' }
+  | { readonly kind: 'saved'; readonly scopeId: string }
+  | { readonly kind: 'link'; readonly target: string }
+  | { readonly kind: 'tag'; readonly tag: string };
+
+export interface TopicSummary {
+  readonly id: string;
+  readonly kind: Exclude<AdHocScope['kind'], 'all'>;
+  readonly label: string;
+  readonly dueCount: number;
+  readonly newCount: number;
+  readonly activeCount: number;
+  readonly paused: boolean;
+  readonly priority: FocusPriority;
+  readonly desiredRetention?: number;
+}
+
+export type SessionBudget =
+  | { readonly kind: 'unlimited' }
+  | { readonly kind: 'count'; readonly limit: number }
+  | { readonly kind: 'minutes'; readonly limit: number };
+
+export interface QueuedCard {
+  readonly card: CardRecord;
+  readonly effectiveRetention: number;
+  readonly priority: FocusPriority;
+  readonly isNew: boolean;
+  readonly isShortTermDue: boolean;
+  readonly retrievability: number;
+  readonly urgencyScore: number;
+}
+
+export interface QueueBuildResult {
+  readonly items: readonly QueuedCard[];
+  readonly dueReviewCount: number;
+  readonly shortTermCount: number;
+  readonly newCardCount: number;
+  readonly overdueReviewCount: number;
+  readonly pausedCount: number;
+}
+
+export interface RescheduleMove {
+  readonly cardPath: string;
+  readonly title: string;
+  readonly previousDue: string;
+  readonly nextDue: string;
+  readonly dayOffset: number;
+  readonly priority: FocusPriority;
+}
+
+export interface RescheduleDayBucket {
+  readonly dayOffset: number;
+  readonly dateLabel: string;
+  readonly cards: readonly RescheduleMove[];
+}
+
+export interface ReschedulePlan {
+  readonly moves: readonly RescheduleMove[];
+  readonly buckets: readonly RescheduleDayBucket[];
+  readonly totalOverdue: number;
+  readonly dailyCap: number;
+  readonly totalDays: number;
+}
+
+export interface ContextLink {
+  readonly path: string;
+  readonly title: string;
+  readonly relation: 'outgoing' | 'backlink';
 }
 
 export interface ReviewLogEntry {
@@ -87,6 +161,11 @@ export interface RecraftSettings {
   readonly relearningSteps: readonly string[];
   readonly dayRolloverHour: number;
   readonly leechThreshold: number;
+  readonly leechStep: number;
+  readonly vacationMode: boolean;
+  readonly vacationStartedAt: string | null;
+  readonly dailyRescheduleCap: number;
+  readonly newCardInterleaveRatio: number;
   readonly customWeights: readonly number[] | null;
   readonly headingAliases: HeadingAliases;
   readonly savedScopes: readonly SavedScope[];
@@ -110,6 +189,11 @@ export const DEFAULT_SETTINGS: RecraftSettings = {
   relearningSteps: ['10m'],
   dayRolloverHour: 4,
   leechThreshold: 4,
+  leechStep: 2,
+  vacationMode: false,
+  vacationStartedAt: null,
+  dailyRescheduleCap: 15,
+  newCardInterleaveRatio: 4,
   customWeights: null,
   headingAliases: DEFAULT_HEADING_ALIASES,
   savedScopes: [],

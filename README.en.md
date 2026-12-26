@@ -24,4 +24,4 @@ npm run build
 
 ## Privacy
 
-Recraft makes zero network requests and runs 100% locally inside your Obsidian vault.
+Recraft makes zero network requests and runs 100% locally inside your Obsidian vault. The optional "Copy AI card specification" command writes the prompt template to your local clipboard only when explicitly invoked.

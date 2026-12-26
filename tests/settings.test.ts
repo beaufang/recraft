@@ -1,0 +1,88 @@
+import type { App, Setting } from 'obsidian';
+import { FSRS6_DEFAULT_WEIGHTS } from 'ts-fsrs/models/fsrs-6';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '../src/core';
+import { mergeSettings, RecraftSettingTab, type RecraftSettingsHost } from '../src/settings';
+
+vi.mock('obsidian', () => ({ PluginSettingTab: class {} }));
+
+describe('mergeSettings', () => {
+  it('discards unknown keys and invalid values for every setting', () => {
+    expect(mergeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(mergeSettings({
+      deviceId: 'never-sync', excludedFolders: [false], defaultCardFolder: '  ', desiredRetention: 0.99,
+      maximumInterval: -1, enableFuzz: 'false', enableShortTerm: null, learningSteps: ['0m', '3s'],
+      relearningSteps: false, dayRolloverHour: 24, leechThreshold: 0, leechStep: 1.5,
+      vacationMode: 'true', vacationStartedAt: 'bad', dailyRescheduleCap: NaN, newCardInterleaveRatio: -1,
+      customWeights: [0, 1], headingAliases: { question: 7, keyPoints: [{}] }, savedScopes: {},
+    })).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('preserves valid bounds and sanitizes lists and aliases individually', () => {
+    const settings = mergeSettings({
+      excludedFolders: [' Secret ', 1, ''], defaultCardFolder: ' My cards ', desiredRetention: 0.97,
+      maximumInterval: 90, enableFuzz: false, enableShortTerm: false,
+      learningSteps: [' 5m ', 'bad', '2h'], relearningSteps: ['1d'], dayRolloverHour: 0,
+      leechThreshold: 1, leechStep: 3, vacationMode: true, vacationStartedAt: '2026-01-01T00:00:00Z',
+      dailyRescheduleCap: 1, newCardInterleaveRatio: 0, customWeights: FSRS6_DEFAULT_WEIGHTS,
+      headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
+    });
+    expect(settings).toEqual({
+      excludedFolders: ['Secret'], defaultCardFolder: 'My cards', desiredRetention: 0.97,
+      maximumInterval: 90, enableFuzz: false, enableShortTerm: false, learningSteps: ['5m', '2h'],
+      relearningSteps: ['1d'], dayRolloverHour: 0, leechThreshold: 1, leechStep: 3, vacationMode: true,
+      vacationStartedAt: '2026-01-01T00:00:00Z', dailyRescheduleCap: 1, newCardInterleaveRatio: 0,
+      customWeights: FSRS6_DEFAULT_WEIGHTS, savedScopes: [],
+      headingAliases: { question: ['Ask'], hint: DEFAULT_SETTINGS.headingAliases.hint,
+        keyPoints: ['List'], answer: ['Reply'] },
+    });
+    expect(mergeSettings(settings)).toEqual(settings);
+    expect(mergeSettings({ excludedFolders: [], desiredRetention: 0.7, dayRolloverHour: 23 }))
+      .toMatchObject({ excludedFolders: [], desiredRetention: 0.7, dayRolloverHour: 23 });
+  });
+
+  it('rejects out-of-range model weights and invalid or stale vacation timestamps', () => {
+    expect(mergeSettings({ customWeights: Array(21).fill(999) }).customWeights).toBeNull();
+    expect(mergeSettings({ vacationMode: true, vacationStartedAt: 'not-a-date' }).vacationStartedAt).toBeNull();
+    expect(mergeSettings({ vacationStartedAt: '2025-03-03' }).vacationStartedAt).toBeNull();
+  });
+
+  it('cleans scope rules, defaults invalid policies and deduplicates ids', () => {
+    const scope = { id: ' work ', name: ' Work ', paused: true, priority: 'high', desiredRetention: 0.95,
+      rule: { links: [' [[MOC]] ', false], tags: [' #abc ', ''], pathPrefixes: [' Work/ '],
+        properties: { ' Level ': ' 3 ', wrong: 3, empty: ' ' } } };
+    expect(mergeSettings({ savedScopes: [
+      null, { ...scope, id: '' }, { ...scope, name: ' ' }, scope, scope,
+      { id: 'all', name: 'All', rule: {}, paused: 'yes', priority: 'extreme', desiredRetention: 2 },
+    ] }).savedScopes).toEqual([
+      { id: 'work', name: 'Work', paused: true, priority: 'high', desiredRetention: 0.95,
+        rule: { links: ['[[MOC]]'], tags: ['#abc'], pathPrefixes: ['Work/'], properties: { Level: '3' } } },
+      { id: 'all', name: 'All', rule: {}, paused: false, priority: 'normal' },
+    ]);
+  });
+
+  it('does not convert damaged filters to a global pause', () => {
+    const savedScopes = [null, [], { typo: 1 }, { tags: [false] }, { properties: { a: null } }]
+      .map((rule, index) => ({ id: String(index), name: 'Work', rule, paused: true }));
+    expect(mergeSettings({ savedScopes }).savedScopes).toEqual([]);
+  });
+});
+
+it('sets and clears the vacation timestamp through the native toggle', async () => {
+  const plugin = { settings: DEFAULT_SETTINGS, saveSettings: vi.fn(async () => {}) } as unknown as RecraftSettingsHost;
+  const tab = new RecraftSettingTab({} as App, plugin);
+  const toggle = tab.getSettingDefinitions().flatMap(group => group.items)
+    .find(item => item.name === 'Global vacation mode');
+  let change: (value: boolean) => Promise<void>;
+  const control = {
+    setValue: () => control,
+    onChange: (fn: typeof change) => { change = fn; },
+  };
+  toggle?.render({ addToggle: (fn: (value: typeof control) => void) => fn(control) } as unknown as Setting);
+  await change!(true);
+  expect(plugin.settings.vacationMode).toBe(true);
+  expect(Date.parse(plugin.settings.vacationStartedAt ?? '')).toBeGreaterThan(0);
+  await change!(false);
+  expect(plugin.settings.vacationStartedAt).toBeNull();
+  expect(plugin.saveSettings).toHaveBeenCalledTimes(2);
+});

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   applyReview,
   computeRetrievability,
+  getStudyDayStart,
   isCardDue,
+  isCardOverdue,
   previewReview,
   type FsrsCardState,
 } from '../src/core';
+import { review } from './core-fixtures';
 
 describe('fsrs-scheduler (FSRS-6)', () => {
   const baseNow = new Date('2026-12-26T09:00:00.000Z');
@@ -42,6 +45,50 @@ describe('fsrs-scheduler (FSRS-6)', () => {
     });
     expect(forgotten.nextState.lapses).toBe(4);
     expect(forgotten.isLeech).toBe(true);
+  });
+
+  it.each([
+    [4, 2, false],
+    [5, 2, true],
+    [4, 0, true],
+    [6, 3, true],
+  ] as const)('steps leech warnings from %i lapses with step %i', (lapses, leechStep, expected) => {
+    const state = review({ lapses });
+    const options = { enableFuzz: false, leechThreshold: 4, leechStep };
+    const outcome = applyReview(state, 'leech', 1, baseNow, options);
+    expect(outcome.nextState.lapses).toBe(lapses + 1);
+    expect(outcome.isLeech).toBe(expected);
+    expect(previewReview(state, 'leech', baseNow, options)[1]).toEqual(outcome);
+  });
+
+  it('defaults to two lapses per warning and never warns without another lapse', () => {
+    expect(applyReview(review({ lapses: 4 }), 'a', 1, baseNow).isLeech).toBe(false);
+    expect(applyReview(review({ lapses: 5 }), 'b', 1, baseNow).isLeech).toBe(true);
+    expect(applyReview(review({ lapses: 6 }), 'c', 3, baseNow).isLeech).toBe(false);
+  });
+
+  it('anchors to the previous local date until the exact rollover, across years', () => {
+    const before = new Date(2027, 0, 1, 3, 59, 59, 999);
+    expect(getStudyDayStart(before, 4)).toEqual(new Date(2026, 11, 31, 4));
+    expect(before.getMilliseconds()).toBe(999);
+    const at = new Date(2027, 0, 1, 4);
+    expect(getStudyDayStart(at, 4)).toEqual(at);
+    expect(getStudyDayStart(before, 0)).toEqual(new Date(2027, 0, 1));
+  });
+
+  it('only marks reviews strictly before this study day as overdue', () => {
+    const morning = new Date(2026, 11, 26, 9);
+    const boundary = new Date(2026, 11, 26, 4);
+    const old = review({ due: new Date(boundary.getTime() - 1).toISOString() });
+    expect(isCardOverdue(old, morning)).toBe(true);
+    expect(isCardOverdue(old, morning, 3)).toBe(false);
+    expect(isCardOverdue(review({ due: boundary.toISOString() }), morning)).toBe(false);
+    expect(isCardOverdue(review({ due: morning.toISOString() }), morning)).toBe(false);
+    expect(isCardOverdue(review({ due: 'bad' }), morning)).toBe(false);
+    expect(isCardOverdue(null, morning)).toBe(false);
+    for (const state of ['new', 'learning', 'relearning'] as const) {
+      expect(isCardOverdue({ ...old, state }, morning)).toBe(false);
+    }
   });
 
   it('respects study day rollover for review cards and exact timestamps for learning cards', () => {

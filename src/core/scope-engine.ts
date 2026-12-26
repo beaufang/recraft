@@ -1,0 +1,184 @@
+import { isCardDue } from './fsrs-scheduler';
+import type {
+  AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicSummary,
+} from './types';
+
+function linkTarget(raw: string): string {
+  return raw.trim().replace(/^!?\[\[|\]\]$/g, '').replace(/[|#].*$/, '')
+    .trim().replace(/\\/g, '/').replace(/\.md$/i, '');
+}
+
+function tagName(raw: string): string {
+  return raw.trim().replace(/^#/, '').replace(/\/+$/, '');
+}
+
+function basename(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+// A qualified rule disambiguates notes that share a basename.
+function matchesLink(card: CardRecord, target: string): boolean {
+  const query = linkTarget(target).toLowerCase();
+  return !!query && card.links.some(raw => {
+    const path = linkTarget(raw).toLowerCase();
+    return path === query || basename(path) === query;
+  });
+}
+
+function matchesTag(card: CardRecord, tag: string): boolean {
+  const query = tagName(tag).toLowerCase();
+  return !!query && card.tags.some(raw => {
+    const value = tagName(raw).toLowerCase();
+    return value === query || value.startsWith(query + '/');
+  });
+}
+
+function normalizePathSegment(raw: string): string {
+  return raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+}
+
+export function matchesScopeRule(card: CardRecord, rule: ScopeRule): boolean {
+  if (rule.links?.length && !rule.links.some(link => matchesLink(card, link))) return false;
+  if (rule.tags?.length && !rule.tags.some(tag => matchesTag(card, tag))) return false;
+  if (rule.pathPrefixes?.length) {
+    const path = normalizePathSegment(card.path);
+    if (!rule.pathPrefixes.some(rawPrefix => {
+      const prefix = normalizePathSegment(rawPrefix);
+      return prefix.length > 0 && (path === prefix || path.startsWith(prefix + '/'));
+    })) return false;
+  }
+  if (!rule.properties) return true;
+
+  const properties = Object.entries(card.properties ?? {});
+  return Object.entries(rule.properties).every(([key, expected]) => {
+    const normalizedKey = key.trim().toLowerCase();
+    const query = expected.trim().toLowerCase();
+    return properties.some(([name, value]) => name.toLowerCase() === normalizedKey
+      && (typeof value === 'string' ? [value] : value).some(item => item.toLowerCase().includes(query)));
+  });
+}
+
+export function matchesAdHocScope(
+  card: CardRecord,
+  scope: AdHocScope,
+  savedScopes: readonly SavedScope[],
+): boolean {
+  switch (scope.kind) {
+    case 'all': return true;
+    case 'saved': return savedScopes.some(s => s.id === scope.scopeId && matchesScopeRule(card, s.rule));
+    case 'link': return matchesLink(card, scope.target);
+    case 'tag': return matchesTag(card, scope.tag);
+  }
+}
+
+export const FOCUS_WEIGHT: Readonly<Record<FocusPriority, number>> = {
+  high: 1.6, normal: 1, low: 0.65,
+};
+
+function hasFilters(rule: ScopeRule): boolean {
+  return !!(rule.links?.length || rule.tags?.length || rule.pathPrefixes?.length
+    || Object.keys(rule.properties ?? {}).length);
+}
+
+/**
+ * The global pool honors every matching pause. An explicit topic honors only
+ * its own pause. Vacation still applies unless the caller explicitly opts out.
+ */
+export function resolveCardPolicy(
+  card: CardRecord,
+  settings: RecraftSettings,
+  options: { ignoreGlobalVacation?: boolean; activeScope?: AdHocScope } = {},
+) {
+  const { activeScope } = options;
+  const matchedScopeIds: string[] = [];
+  let priority: FocusPriority | undefined;
+  let retention: number | undefined;
+  let isPausedByScope = settings.vacationMode && !options.ignoreGlobalVacation;
+  for (const scope of settings.savedScopes) {
+    if (!matchesScopeRule(card, scope.rule)) continue;
+    matchedScopeIds.push(scope.id);
+    if (!priority || FOCUS_WEIGHT[scope.priority] > FOCUS_WEIGHT[priority]) priority = scope.priority;
+    // An empty rule can pause or prioritize all cards, but has no topic-specific retention.
+    if (scope.desiredRetention !== undefined && hasFilters(scope.rule)) {
+      retention = Math.max(retention ?? 0, scope.desiredRetention);
+    }
+    if (scope.paused && (!activeScope || activeScope.kind === 'all'
+      || (activeScope.kind === 'saved' && scope.id === activeScope.scopeId))) {
+      isPausedByScope = true;
+    }
+  }
+  return {
+    effectiveRetention: card.retentionOverride ?? retention ?? settings.desiredRetention,
+    priority: priority ?? 'normal',
+    isPausedByScope,
+    matchedScopeIds,
+  };
+}
+
+function emptyCounts() {
+  return { activeCount: 0, dueCount: 0, newCount: 0 };
+}
+
+/** Counts describe the active inventory even when a topic or the whole vault is paused. */
+export function summarizeTopics(
+  cards: readonly CardRecord[],
+  settings: RecraftSettings,
+  now: Date,
+): TopicSummary[] {
+  const saved = settings.savedScopes.map(scope => ({
+    kind: 'saved' as const, id: scope.id, label: scope.name, paused: scope.paused,
+    priority: scope.priority, desiredRetention: scope.desiredRetention, ...emptyCounts(),
+  }));
+  // Keep counts for implicit ancestors/basenames, but only display observed topics.
+  const discovered = new Map<string, ReturnType<typeof emptyCounts> & {
+    kind: 'link' | 'tag'; id: string; label?: string;
+  }>();
+
+  for (const card of cards) {
+    if (card.status !== 'active') continue;
+    const isNew = !card.fsrs || card.fsrs.state === 'new';
+    const due = !isNew && isCardDue(card.fsrs, now, settings.dayRolloverHour);
+    function count(topic: ReturnType<typeof emptyCounts>): void {
+      topic.activeCount++;
+      if (isNew) topic.newCount++;
+      if (due) topic.dueCount++;
+    }
+    settings.savedScopes.forEach((scope, index) => {
+      const topic = saved[index];
+      if (topic && matchesScopeRule(card, scope.rule)) count(topic);
+    });
+
+    const seen = new Set<string>();
+    function discover(kind: 'link' | 'tag', value: string, observed: boolean): void {
+      if (!value) return;
+      const id = value.toLowerCase();
+      const key = kind + ':' + id;
+      let topic = discovered.get(key);
+      if (!topic) {
+        topic = { kind, id, ...emptyCounts() };
+        discovered.set(key, topic);
+      }
+      if (observed) topic.label ??= value;
+      if (!seen.has(key)) count(topic);
+      seen.add(key);
+    }
+    for (const raw of card.links) {
+      const path = linkTarget(raw);
+      discover('link', path, true);
+      if (path.includes('/')) discover('link', basename(path), false);
+    }
+    for (const raw of card.tags) {
+      const tag = tagName(raw);
+      discover('tag', tag, true);
+      for (let end = tag.lastIndexOf('/'); end > 0; end = tag.lastIndexOf('/', end - 1)) {
+        discover('tag', tag.slice(0, end), false);
+      }
+    }
+  }
+  const topics: TopicSummary[] = [...saved];
+  for (const topic of discovered.values()) {
+    if (topic.label) topics.push({ ...topic, label: topic.label, priority: 'normal', paused: false });
+  }
+  return topics.sort((a, b) => b.dueCount - a.dueCount || b.activeCount - a.activeCount
+    || a.label.localeCompare(b.label));
+}

@@ -818,6 +818,27 @@ describe('card gallery and list', () => {
     expect(submitReview).not.toHaveBeenCalled();
   });
 
+  it('limits the A shortcut to the visible layout and ignores typing in search', async () => {
+    const { props } = fixture();
+    await act(() => { render(<BrowseView {...props} cards={[card('A'), card('B')]} home={vi.fn()} />, root); });
+    await flush();
+    const answers = () => root.querySelectorAll('.recraft-gallery .recraft-analysis');
+    await act(() => {
+      root.querySelector('input[type=search]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    });
+    expect(answers()).toHaveLength(0);
+    await act(() => { key('a'); });
+    expect(answers()).toHaveLength(2);
+    await act(() => button('单卡').click());
+    await flush();
+    await act(() => { key('a'); });
+    expect(root.querySelector('.recraft-review .recraft-analysis')).not.toBeNull();
+    await act(() => button('列表').click());
+    expect(answers()).toHaveLength(2);
+    await act(() => { key('a'); });
+    expect(answers()).toHaveLength(0);
+  });
+
   it('filters question text, excluding answer-only hits, and clears filters', async () => {
     const { props, readCardMarkdown } = fixture();
     readCardMarkdown.mockImplementation(async (path?: string) => path === 'A.md'
@@ -833,6 +854,16 @@ describe('card gallery and list', () => {
     await flush();
     expect(tiles()).toHaveLength(1);
     expect(tiles()[0]?.textContent).toContain('Unique question');
+    await act(() => {
+      input.value = 'other';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(tiles()).toHaveLength(0);
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('正在搜索');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 230)); });
+    await flush();
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0]?.textContent).toContain('Other');
     await act(() => button('筛选').click());
     await act(() => button('清除').click());
     expect(tiles()).toHaveLength(2);

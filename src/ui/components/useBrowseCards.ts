@@ -90,7 +90,10 @@ export function useBrowseCards({ cards, host, settings, contentRevision }: Works
     const id = window.setTimeout(() => void search(), 160);
     return () => { cancelled = true; window.clearTimeout(id); };
   }, [query, pool, host, settings, contentRevision]);
-  const list = useMemo(() => orderCards(query ? pool.filter(c => result?.paths.has(c.path)) : pool,
-    sort, descending), [query, pool, result, sort, descending]);
-  return { list, searching: !!query && result?.query !== query };
+  const searching = !!query && result?.query !== query;
+  const list = useMemo(() => {
+    if (searching) return [];
+    return orderCards(query ? pool.filter(c => result?.paths.has(c.path)) : pool, sort, descending);
+  }, [query, pool, result, searching, sort, descending]);
+  return { list, searching };
 }

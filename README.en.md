@@ -17,7 +17,16 @@ Review and evolve living Q&A knowledge notes with FSRS-6 spaced repetition acros
 
 Create a card to open a timestamped Markdown file in the native editor. The cursor starts in the question. Creating from a selection puts the selected text in the answer. Set the folder, template, initial status, metadata inheritance and source links once in Recraft settings.
 
-During review, press H for a hint, Space for progressive reveal or A to expand all. Use **Browse cards without scheduling** to explore by topic and status regardless of due date. Press Space to flip and use the arrow keys or swipe to navigate. Choose **查看原文** or press O to open the current Markdown file in a side-by-side split when at least 960 px are available on desktop, or in a separate tab on mobile and in narrow windows. Browsing does not change the schedule or append ratings.
+During review, press H for a hint, Space for progressive reveal or A to expand all.
+
+### Browse cards
+
+Use **Browse cards without scheduling** to open the full library, or click a due, short-term or new card count on the dashboard to see that queue. Browsing does not change the schedule or append ratings.
+
+- Search questions, filenames or tags. Combine topic, status and folder filters. Sort by name, creation date, modification date or due date, and click the arrow to reverse the order.
+- In the gallery or list, reveal answers individually or press A to expand or collapse all. Click a question to open a single card. Press Esc to return to the same position with your previous answers still open.
+- In single-card mode, press Space to flip. Use the arrow keys or swipe to switch cards. Each card opens with the answer hidden.
+- Click the file icon or press O in single-card mode to open the Markdown note. It opens side by side on desktop when at least 960 px are available, or in a separate tab on mobile and in narrow windows.
 
 ## Development
 

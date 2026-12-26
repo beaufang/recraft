@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CardRecord, ParsedCard } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { formatCreated } from '../format';
+import { useShortcuts } from '../useShortcuts';
 import { markdownProps, Sections, useCardContent } from './CardContent';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
@@ -47,6 +48,16 @@ export function CardGallery(props: GalleryProps) {
   const collection = useRef<HTMLDivElement>(null);
   const moreAvailable = limit < list.length;
 
+  function toggleAll() {
+    setExpand(!expand);
+    setExceptions(new Set());
+  }
+  useShortcuts(props, key => {
+    if (hidden || key !== 'a') return false;
+    toggleAll();
+    return true;
+  });
+
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && !hidden) el.scrollTop = position.current;
@@ -91,8 +102,8 @@ export function CardGallery(props: GalleryProps) {
   return <div hidden={hidden} class="recraft-gallery">
     <div class="recraft-row recraft-between recraft-gallery-summary">
       <div class="recraft-result-title"><strong>卡片库</strong><span>{list.length} 张</span></div>
-      <button onClick={() => { setExpand(!expand); setExceptions(new Set()); }}>
-        <Icon name={expand ? 'chevrons-down-up' : 'chevrons-up-down'} />{expand ? '全部收起' : '全部展开'}
+      <button aria-keyshortcuts="A" onClick={toggleAll}>
+        <Icon name={expand ? 'chevrons-down-up' : 'chevrons-up-down'} />{expand ? '全部收起' : '全部展开'}<kbd>A</kbd>
       </button>
     </div>
     <div class="recraft-gallery-scroll" ref={scroller} onScroll={event => {
@@ -127,9 +138,23 @@ function GalleryItem(props: WorkspaceProps & {
   useLayoutEffect(() => {
     const el = tile.current;
     if (!el || layout !== 'cards' || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => fitTile(el, el.offsetHeight));
+    // Pane resizing can change the column count. Wait until resize delivery has
+    // finished before changing grid spans, including in a detached window.
+    const win = el.ownerDocument.defaultView;
+    if (!win) return;
+    let frame: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (frame !== undefined) return;
+      frame = win.requestAnimationFrame(() => {
+        frame = undefined;
+        fitTile(el, el.offsetHeight);
+      });
+    });
     observer.observe(el, { box: 'border-box' });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) win.cancelAnimationFrame(frame);
+    };
   }, [layout]);
 
   return <article ref={tile} class="recraft-tile">

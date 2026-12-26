@@ -65,7 +65,7 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
   }
   return <main class="recraft-session recraft-browser">
     <header class="recraft-row recraft-browse-head">
-      <button onClick={single && current ? () => setSingle(false) : home}>
+      <button onClick={single ? () => setSingle(false) : home}>
         <Icon name="arrow-left" />返回
       </button>
       <div class="recraft-layout" role="group" aria-label="浏览方式">
@@ -79,7 +79,7 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
       <div class="recraft-row recraft-filters-browse">
         <label class="recraft-search">
           <Icon name="search" />
-          <input type="search" aria-label="搜索问题、文件名或标签" placeholder="搜索问题、文件名或标签"
+          <input type="search" aria-label="搜索问题、文件名或标签" title="搜索问题、文件名或标签" placeholder="搜索卡片"
             value={query} onInput={event => { setQuery(event.currentTarget.value); setPath(''); }} />
         </label>
         <button class="recraft-outline recraft-filter-toggle" aria-expanded={filtering}
@@ -136,8 +136,9 @@ export function BrowseView(props: WorkspaceProps & { home: () => void; initialFi
       hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />}
     {current ? single && <BrowseCard key={JSON.stringify([current.path, topic, status, folder, query])} {...props}
       card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} back={() => setSingle(false)} />
+      : searching ? <section class="recraft-empty" role="status">正在搜索…</section>
       : <section class="recraft-empty">
-        <h2>{searching ? '正在搜索…' : cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
+        <h2>{cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
         {cards.length > 0 && <button class="mod-cta" onClick={clearFilters}>查看全部卡片</button>}
         <button onClick={home}>返回</button>
       </section>}

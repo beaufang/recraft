@@ -275,6 +275,13 @@
   .is-list .recraft-tile-actions { grid-column: 2; }
   .is-list .recraft-tile-question .recraft-markdown-block { -webkit-line-clamp: 2; max-height: 3.2em; }
 }
+/* On a two-column phone layout, keep the date from squeezing out the topic. */
+@container recraft (min-width: 360px) and (max-width: 540px) {
+  .is-cards .recraft-tile-meta { align-items: baseline; }
+  .is-cards .recraft-tile-facts { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .is-cards .recraft-tile-tag { max-width: 100%; }
+  .is-cards .recraft-tile-time { font-size: 12px; }
+}
 @container recraft (max-width: 359px) {
   .recraft-collection.is-cards { grid-template-columns: minmax(0, 1fr); }
 }

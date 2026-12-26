@@ -4,8 +4,6 @@
 
 Turn your Obsidian notes into questions you can answer from memory. Each card is a Markdown note you can edit, link, rename and keep. FSRS-6 schedules the next review based on your ratings.
 
-The interface is primarily in Chinese. The command palette uses English command names.
-
 ![Recraft review with a hint, self-check list, explanation and four rating options](docs/images/review.png)
 
 ## Get started
@@ -16,6 +14,8 @@ The interface is primarily in Chinese. The command palette uses English command 
 4. Choose **复习 → 开始复习**. Try to recall the answer before revealing it. Press H for a hint, Space to reveal the next part or A to expand everything. Rate with 1–4. Press Z to undo the last rating.
 
 To turn a passage into an answer, select it and run `Recraft: Create flashcard from selection`. To enroll a complete Q&A note, use `Recraft: Add current note as card`.
+
+To update manually, download the latest package and replace only `main.js`, `manifest.json` and `styles.css`. Keep your settings and review logs.
 
 ## Work with your notes
 

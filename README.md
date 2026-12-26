@@ -2,9 +2,11 @@
 
 **把今天写下的笔记，变成明天能答出来的问题。**
 
-Recraft 是一款中文界面的 Obsidian 间隔复习插件。每张卡片都是一篇 Markdown 笔记。你在熟悉的编辑器里写问题、补例子、连回原文，Recraft 根据每次回忆的结果，用 FSRS-6 安排下一次复习。
+Recraft 是一款 Obsidian 间隔复习插件。每张卡片都是一篇 Markdown 笔记。你在熟悉的编辑器里写问题、补例子、连回原文，Recraft 根据每次回忆的结果，用 FSRS-6 安排下一次复习。
 
-[**下载插件**](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip)　·　[安装与上手](#安装与上手)　·　[更新日志](CHANGELOG.md)　·　[English](README.en.md)
+Recraft brings spaced repetition to your Obsidian notes. Each flashcard is a Markdown file. Write a question, recall the answer, then reveal hints and check your reasoning. FSRS-6 schedules your next review. You can also browse freely without changing your schedule. [Read the English guide](README.en.md).
+
+[**下载最新版**](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip)　·　[安装与上手](#安装与上手)　·　[更新日志](CHANGELOG.md)　·　[所有版本](https://github.com/beaufang/recraft/releases)
 
 ![在 Recraft 卡片库中浏览学习方法、用户研究和阅读笔记，答案默认折叠](docs/images/cards.png)
 
@@ -44,6 +46,8 @@ Recraft 是一款中文界面的 Obsidian 间隔复习插件。每张卡片都�
 1. 下载 [recraft.zip](https://github.com/beaufang/recraft/releases/latest/download/recraft.zip)，解压得到 `recraft` 文件夹。
 2. 把整个文件夹放进当前库的 `.obsidian/plugins/`。确认 `.obsidian/plugins/recraft/main.js` 与 `manifest.json`、`styles.css` 位于同一层。
 3. 重新加载 Obsidian，在「设置 → 第三方插件」里启用 **Recraft**。打开命令面板，运行 `Recraft: Open review workspace`。
+
+手动更新时，重新下载上面的最新版，只替换这三个文件，保留原来的设置和 `logs/` 目录。需要旧版时可到 [发布记录](https://github.com/beaufang/recraft/releases) 选择对应版本。
 
 已使用 BRAT 的用户也可以通过仓库名 `beaufang/recraft` 添加插件。
 

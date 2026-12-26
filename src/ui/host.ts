@@ -28,6 +28,7 @@ export interface RecraftViewHost {
   getContextRevision(): number;
   getViewLeaf(): WorkspaceLeaf;
   readCardMarkdown(cardPath: string): Promise<string | null>;
+  readSourceExcerpt(path: string): Promise<string | null>;
   resolveContextLinks(cardPath: string): ContextLink[];
   submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null>;
   updateCardStatus(cardPath: string, status: CardStatus, note?: string, expected?: ExpectedCardStatus): Promise<boolean>;

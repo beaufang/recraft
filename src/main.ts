@@ -6,7 +6,7 @@ import {
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard,
   extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, resolveInternalLink,
-  type ExpectedCardStatus, readCardRecord, RecraftLeafManager, resolveCardContextLinks,
+  type ExpectedCardStatus, readCardRecord, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
   ReviewLogStore, scanVaultCards, writeCardDueDate, writeCardStatus,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
@@ -138,6 +138,7 @@ export default class RecraftPlugin extends Plugin {
           return null;
         }
       },
+      readSourceExcerpt: path => readSourceExcerpt(this.app, path, this.settings),
       resolveContextLinks: path => {
         const file = this.fileFor(path);
         return file ? resolveCardContextLinks(this.app, file, this.settings) : [];

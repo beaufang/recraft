@@ -27,7 +27,7 @@ export function DraftTriageView(props: WorkspaceProps) {
   };
   const block = markdownProps(props, card.path);
   return <section key={card.path} class="recraft-column recraft-triage">
-    <div class="recraft-muted">还有 {drafts.length} 张草稿 · {card.title}</div>
+    <div class="recraft-row recraft-between recraft-caption">{card.title}<span class="recraft-pill">待审 {drafts.length} 张</span></div>
     {parsed ? <>
       <MarkdownBlock {...block} className="recraft-question" markdown={parsed.question} />
       {parsed.hint && <MarkdownBlock {...block} markdown={'## 提示\n' + parsed.hint} />}
@@ -40,10 +40,10 @@ export function DraftTriageView(props: WorkspaceProps) {
       {writing === card.path
         ? <RewriteForm save={note => change('rewrite', note)} busy={busy} cancel={() => setWriting(undefined)} />
         : <div class="recraft-row">
-          <button class="mod-cta" disabled={busy || !parsed} onClick={() => change('active')}>通过入池</button>
+          <button class="mod-cta" disabled={busy || !parsed} onClick={() => change('active')}>加入复习</button>
           <button disabled={busy} onClick={() => setWriting(card.path)}>标待改</button>
-          <button disabled={busy} onClick={() => change('graduated')}>归档弃用</button>
-          <button onClick={() => void host.openCardForEdit(card.path)}>打开原笔记</button>
+          <button disabled={busy} onClick={() => change('graduated')}>归档</button>
+          <button onClick={() => void host.openCardForEdit(card.path)}>编辑原卡</button>
         </div>}
     </div>
   </section>;

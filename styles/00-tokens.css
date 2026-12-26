@@ -1,15 +1,19 @@
-.recraft-root {
+.recraft-root,
+.modal.recraft-create {
   --rc-bg: var(--background-primary);
-  --rc-surface: var(--background-secondary);
-  --rc-hover: var(--background-modifier-hover);
-  --rc-border: var(--background-modifier-border);
   --rc-text: var(--text-normal);
-  --rc-muted: var(--text-muted);
-  --rc-faint: var(--text-faint);
-  --rc-accent: var(--interactive-accent);
-  --rc-accent-text: var(--text-on-accent);
+  --rc-muted: color-mix(in srgb, var(--text-muted), var(--text-normal) 22%);
+  --rc-border: color-mix(in srgb, var(--text-normal) 13%, var(--background-primary));
+  --rc-soft: color-mix(in srgb, var(--text-normal) 4%, var(--background-primary));
+  --rc-hover: color-mix(in srgb, var(--text-normal) 8%, var(--background-primary));
+  --rc-ink: color-mix(in srgb, var(--text-normal) 89%, var(--background-primary));
+  --rc-sage: color-mix(in srgb, var(--text-normal) 60%, var(--color-green));
+  --rc-tint: color-mix(in srgb, var(--rc-sage) 8%, var(--rc-bg));
+  --rc-font: var(--font-interface);
+  --rc-gap: 20px;
+  --rc-gutter: clamp(16px, 4cqi, 44px);
+  --rc-radius: 10px;
   --rc-column: 680px;
-  --rc-gutter: clamp(16px, 4vw, 40px);
-  --rc-gap: 24px;
-  --rc-radius: 6px;
+  --rc-small: var(--font-ui-small, 13px);
+  --rc-body: var(--font-ui-medium, 15px);
 }

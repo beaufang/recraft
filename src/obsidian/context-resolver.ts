@@ -31,3 +31,24 @@ export function resolveCardContextLinks(
       : a.relation === 'outgoing' ? -1 : 1,
   );
 }
+
+// Only preview short, plain paragraphs. Never transclude embeds, active markup or another card.
+export async function readSourceExcerpt(app: App, path: string, settings: RecraftSettings): Promise<string | null> {
+  if (isExcludedVaultPath(path, settings.excludedFolders)) return null;
+  const file = app.vault.getFileByPath(path);
+  if (!file || file.stat.size > 512_000) return null;
+  const cache = app.metadataCache.getFileCache(file);
+  const pos = cache?.sections?.find(section => section.type === 'paragraph')?.position;
+  if (!pos || cache?.frontmatter?.sr_status) return null;
+  const modified = file.stat.mtime;
+  try {
+    const markdown = await app.vault.cachedRead(file);
+    if (file.path !== path || file.stat.mtime !== modified || /^sr_status:/m.test(markdown)) return null;
+    const paragraph = markdown.slice(pos.start.offset, pos.end.offset).trim();
+    if (!paragraph || !/^[\p{L}\p{N}，。！？、：；“”‘’（）《》\s.,;!?-]+$/u.test(paragraph)) return null;
+    const line = paragraph.replace(/\s+/g, ' ');
+    return line.length > 100 ? line.slice(0, 100) + '…' : line;
+  } catch {
+    return null;
+  }
+}

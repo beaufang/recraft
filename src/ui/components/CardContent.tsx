@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { parseCardMarkdown, type CardRecord, type RevealSection } from '../../core';
 import type { WorkspaceProps } from '../host';
@@ -40,9 +41,10 @@ export function Sections({ app, host, path, items }: Pick<WorkspaceProps, 'app' 
 }
 
 export function Topics({ card }: { card: CardRecord }) {
-  return <div class="recraft-muted">{[
-    ...card.links.map(link => '[[' + link + ']]'), ...card.tags.map(tag => '#' + tag),
-  ].join('　')}</div>;
+  return <div class="recraft-row recraft-tags">
+    {card.links.map(link => <span class="recraft-caption" key={'link:' + link}><Icon name="link-2" />{link}</span>)}
+    {card.tags.map(tag => <span class="recraft-caption" key={'tag:' + tag}><Icon name="hash" />{tag}</span>)}
+  </div>;
 }
 
 export function RewriteForm({ save, cancel, busy }: {

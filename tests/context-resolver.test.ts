@@ -1,7 +1,7 @@
 import { TFile, type App } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core';
-import { resolveCardContextLinks } from '../src/obsidian/context-resolver';
+import { readSourceExcerpt, resolveCardContextLinks } from '../src/obsidian/context-resolver';
 
 vi.mock('obsidian', () => ({ TFile: class {} }));
 
@@ -44,5 +44,28 @@ describe('resolveCardContextLinks', () => {
 
   it('does not inspect the cache for an excluded card', () => {
     expect(resolveCardContextLinks({} as App, note('Private/Source.md'), DEFAULT_SETTINGS)).toEqual([]);
+  });
+});
+
+describe('source excerpts', () => {
+  it('only previews a plain source paragraph, omitting private files, cards and embeds', async () => {
+    const file = Object.assign(note('Source.md'), { stat: { mtime: 100, size: 50 } });
+    const cachedRead = vi.fn(async () => '# Title\n\nReview the evidence.');
+    const cache = { frontmatter: {} as Record<string, string>, sections: [
+      { type: 'paragraph', position: { start: { offset: 9 }, end: { offset: 50 } } },
+    ] };
+    const app = {
+      vault: { getFileByPath: () => file, cachedRead },
+      metadataCache: { getFileCache: () => cache },
+    } as unknown as App;
+    expect(await readSourceExcerpt(app, 'Private/Secret.md', DEFAULT_SETTINGS)).toBeNull();
+    expect(await readSourceExcerpt(app, 'Hidden.mdenc', DEFAULT_SETTINGS)).toBeNull();
+    cache.frontmatter.sr_status = 'draft';
+    expect(await readSourceExcerpt(app, file.path, DEFAULT_SETTINGS)).toBeNull();
+    expect(cachedRead).not.toHaveBeenCalled();
+    cache.frontmatter = {};
+    expect(await readSourceExcerpt(app, file.path, DEFAULT_SETTINGS)).toBe('Review the evidence.');
+    cachedRead.mockResolvedValue('# Title\n\n![[Private/Hidden]]');
+    expect(await readSourceExcerpt(app, file.path, DEFAULT_SETTINGS)).toBeNull();
   });
 });

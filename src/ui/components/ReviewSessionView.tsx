@@ -17,6 +17,7 @@ export function ReviewSessionView(props: Props) {
   const [now, setNow] = useState(start);
   const [queueTime, setQueueTime] = useState(start);
   const [budget, setBudget] = useState(options.budget);
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [done, setDone] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [ended, setEnded] = useState(false);
@@ -29,8 +30,8 @@ export function ReviewSessionView(props: Props) {
     .map(({ card }, index) => [card.path, index])));
   const [reviewed] = useState(() => new Map<string, FsrsCardState>());
   const [again] = useState(() => new Map<string, number>());
-  const pool = useMemo(() => sessionPool(cards, settings, scope, queueTime, reviewed, order),
-    [cards, settings, scope, queueTime, reviewed, order]);
+  const pool = useMemo(() => sessionPool(cards.filter(item => !skipped.has(item.path)),
+    settings, scope, queueTime, reviewed, order), [cards, skipped, settings, scope, queueTime, reviewed, order]);
   const remaining = pool.ready.length + pool.waiting.length;
   const reached = isBudgetReached(budget, done, start, now);
   const next = pool.ready[0]?.card;
@@ -91,7 +92,15 @@ export function ReviewSessionView(props: Props) {
         setRefresh(value => value + 1);
         setQueueTime(new Date());
       }}
-      counter={done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张')}
+      skip={() => {
+        setSkipped(paths => new Set(paths).add(card.path));
+        setManualEarlyPath(null);
+        setCurrent(undefined);
+        setQueueTime(new Date());
+      }}
+      scopeLabel={options.label}
+      counter={done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张') +
+        (budget.kind === 'minutes' ? ' · 剩余 ' + Math.ceil(budget.limit * (1 - progress)) + ' 分钟' : '')}
       writing={writing} setWriting={open => setWritingPath(open ? card.path : undefined)}
       advance={advance} busy={busy} setBusy={setBusy} /> :
       <section class="recraft-empty">
@@ -121,8 +130,8 @@ export function ReviewSessionView(props: Props) {
             <button class="mod-cta" disabled={busy} onClick={() => setLeech(undefined)}>继续复习</button>
           </div>
         </> : complete ? <>
-          <h2>{settings.vacationMode ? '假期中，复习已暂停' : reached ? '已完成本轮预算' : '本轮已结束'}</h2>
-          <p>本轮已处理 {done} 张</p>
+          <h2>{settings.vacationMode ? '假期中，复习已暂停' : reached ? '已达成本轮目标' : '本轮已结束'}</h2>
+          <p>本轮已处理 {done} 张{skipped.size > 0 && ' · 跳过 ' + skipped.size + ' 张'}</p>
           {remaining > 0 && <button class="mod-cta" onClick={() => {
             setBudget(extendBudget(done));
             const updated = new Date();

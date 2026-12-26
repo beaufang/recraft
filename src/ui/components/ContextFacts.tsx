@@ -1,0 +1,65 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { computeRetrievability, type CardRecord } from '../../core';
+import type { WorkspaceProps } from '../host';
+import { Icon } from './Icon';
+import { MarkdownBlock } from './MarkdownBlock';
+
+function SourceExcerpt({ path, host, app, contextRevision }: Pick<WorkspaceProps, 'app' | 'host' | 'contextRevision'> & {
+  path: string;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void host.readSourceExcerpt(path).then(value => { if (active) setText(value); });
+    return () => { active = false; };
+  }, [host, path, contextRevision]);
+  return text ? <MarkdownBlock app={app} markdown={text} sourcePath={path} className="recraft-excerpt" /> : null;
+}
+
+export function ContextFacts({ app, host, card, settings, retention, contextRevision, expanded }: WorkspaceProps & {
+  card: CardRecord;
+  retention: number; expanded: boolean;
+}) {
+  const links = useMemo(() => host.resolveContextLinks(card.path), [host, card.path, contextRevision]);
+  const { fsrs } = card;
+  const percent = (value: number) => Number((value * 100).toFixed(2)) + '%';
+  let recall = '—';
+  if (fsrs && !card.fsrsError) {
+    try {
+      recall = percent(computeRetrievability(fsrs, new Date(), settings));
+    } catch {
+      recall = '暂不可用';
+    }
+  }
+  return <aside class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-label="卡片脉络">
+    {(['outgoing', 'backlink'] as const).map(relation => {
+      const subset = links.filter(link => link.relation === relation);
+      if (!subset.length) return null;
+      return <section key={relation}>
+        <div class="recraft-caption"><Icon name={relation === 'outgoing' ? 'link-2' : 'corner-up-left'} />
+          {relation === 'outgoing' ? '来源笔记' : '反向链接'} · {subset.length}
+        </div>
+        {subset.map((link, index) => <div class="recraft-source" key={link.path}>
+          <button title={link.path} onClick={() => void host.openContextNote(link.path)}>
+            <span>{link.title}</span><Icon name="panel-right-open" />
+          </button>
+          {relation === 'outgoing' && index < 2 && <SourceExcerpt
+            app={app} host={host} path={link.path} contextRevision={contextRevision} />}
+        </div>)}
+      </section>;
+    })}
+    <section>
+      <div class="recraft-caption"><Icon name="activity" />记忆状态</div>
+      <dl>
+        {fsrs && <>
+          <div><dt>稳定度</dt><dd>{Number(fsrs.stability.toPrecision(3))} 天</dd></div>
+          <div><dt>难度</dt><dd>{fsrs.difficulty} / 10</dd></div>
+          <div><dt>可提取率</dt><dd>{recall}</dd></div>
+          <div><dt>复习 / 遗忘</dt><dd>{fsrs.reps} / {fsrs.lapses}</dd></div>
+        </>}
+        <div><dt>目标保持率</dt><dd>{percent(retention)}</dd></div>
+      </dl>
+      {!fsrs && <p class="recraft-muted">首次评分后显示稳定度和难度。</p>}
+    </section>
+  </aside>;
+}

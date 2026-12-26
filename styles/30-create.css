@@ -1,0 +1,75 @@
+.modal.recraft-create {
+  width: min(580px, 94vw);
+  padding: 24px 28px;
+  border-radius: 16px;
+}
+
+.recraft-create .modal-title {
+  font-size: 1.26em;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.recraft-create .setting-item {
+  border: 0;
+  padding: 10px 0;
+  gap: 8px;
+}
+
+.recraft-create .setting-item-name {
+  font-size: var(--rc-small);
+  font-weight: 550;
+}
+
+.recraft-create .recraft-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 0 16px;
+}
+
+.recraft-create .recraft-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 64px;
+  max-height: 32vh;
+  padding: 12px 14px;
+  font: var(--rc-body)/1.65 var(--rc-font);
+  background: var(--rc-soft);
+  border: 1px solid var(--rc-border);
+  border-radius: var(--rc-radius);
+}
+
+.recraft-create .recraft-field textarea:focus {
+  background: var(--rc-bg);
+  border-color: var(--rc-sage);
+  box-shadow: 0 0 0 2px var(--rc-tint);
+}
+
+.recraft-create details {
+  border-top: 1px solid var(--rc-border);
+}
+
+.recraft-create summary {
+  padding: 14px 2px;
+  font-size: var(--rc-small);
+  color: var(--rc-muted);
+  cursor: pointer;
+}
+
+.recraft-create .recraft-create-actions {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--rc-border);
+  flex-wrap: wrap;
+}
+
+.recraft-create .recraft-create-actions .setting-item-info { flex: none; }
+.recraft-create .recraft-create-actions .setting-item-control { flex: 1; flex-wrap: wrap; }
+.recraft-create-actions select { margin-right: auto; }
+
+@media (max-width: 640px) {
+  .modal.recraft-create { padding: 16px; }
+  .recraft-create .recraft-create-actions .setting-item-info { display: none; }
+  .recraft-create .recraft-field textarea { font-size: 1rem; }
+}

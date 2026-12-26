@@ -18,6 +18,7 @@ vi.mock('../src/core', async importOriginal => {
 });
 
 vi.mock('obsidian', () => ({
+  setIcon: vi.fn(),
   ItemView: class {},
   Component: class {
     cleanups: (() => void)[] = [];
@@ -91,6 +92,55 @@ function fixture() {
 }
 
 describe('live review workspace', () => {
+  it('only exposes context and grading after reveal, and lets the reader recall again without writing', async () => {
+    const { session, readCardMarkdown, submitReview, fm } = fixture();
+    readCardMarkdown.mockResolvedValue('Question\n\n---\n\n## 要点\n- first\n- second\n\n## 解析\nsecret');
+    await session();
+    expect(root.querySelector('.recraft-facts')).toBeNull();
+    await act(() => button('全部展开').click());
+    expect(root.textContent).toContain('secret');
+    expect(root.querySelector('.recraft-facts')).toBeTruthy();
+    await act(() => root.querySelector<HTMLInputElement>('.recraft-check input')!.click());
+    await act(() => button('收起答案').click());
+    expect(root.textContent).not.toContain('secret');
+    expect(root.querySelector('.recraft-facts')).toBeNull();
+    await act(() => { key('3'); key(' '); });
+    expect(root.querySelector<HTMLInputElement>('.recraft-check input')?.checked).toBe(true);
+    expect(root.textContent).not.toContain('secret');
+    expect(submitReview).not.toHaveBeenCalled();
+    expect(fm).toEqual({ sr_status: 'active' });
+  });
+
+  it('skips only for this session without rating or consuming the review budget', async () => {
+    const { session, submitReview, fm } = fixture();
+    await session();
+    await act(() => button('跳过').click());
+    expect(root.textContent).toContain('已处理 0 张 · 跳过 1 张');
+    expect(submitReview).not.toHaveBeenCalled();
+    expect(fm).toEqual({ sr_status: 'active' });
+    await act(() => { render(null, root); });
+    await session();
+    expect(button('揭晓答案')).toBeTruthy();
+  });
+
+  it('uses the selected budget for topic cards and respects vacation mode', async () => {
+    const { props } = fixture();
+    const start = vi.fn();
+    const cards = [card('Topic', { tags: ['systems'] })];
+    const hub = (vacationMode: boolean) => render(<HubView {...props} cards={cards}
+      settings={{ ...props.settings, vacationMode }} tab="hub" navigate={vi.fn()} start={start}
+      editScope={vi.fn()} reschedule={vi.fn()} />, root);
+    await act(() => { hub(false); });
+    await act(() => button('5 分钟').click());
+    await act(() => button('systems').click());
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({
+      budget: { kind: 'minutes', limit: 5 }, scope: { kind: 'tag', tag: 'systems' },
+    }));
+    await act(() => { hub(true); });
+    expect(button('systems').disabled).toBe(true);
+    expect(button('开始复习')).toBeUndefined();
+  });
+
   it('removes a revealed card moved to waiting remotely until explicitly selected for early review', async () => {
     const { fm, session, remote, submitReview } = fixture();
     await session();

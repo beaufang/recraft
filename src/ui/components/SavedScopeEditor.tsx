@@ -43,7 +43,7 @@ export function SavedScopeEditor({ scope, save, close }: {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
-  return <form class="recraft-column recraft-panel" onInput={event => {
+  return <form class="recraft-column recraft-panel recraft-scope" onInput={event => {
     const data = new FormData(event.currentTarget);
     const active = ['links', 'tags', 'paths', 'properties'].some(key => {
       const value = data.get(key);
@@ -56,19 +56,23 @@ export function SavedScopeEditor({ scope, save, close }: {
     submit(event.currentTarget);
   }}>
     <h2>{scope ? '编辑范围' : '新建范围'}</h2>
-    <label>名称<input autoFocus name="name" required defaultValue={scope?.name} /></label>
-    <div class="recraft-muted">同类条件用逗号分隔，任意一项匹配即可。不同类条件须同时满足。全部留空会匹配所有卡片。</div>
-    <label>双链<input name="links" placeholder="[[项目 A]], [[项目 B]]" defaultValue={rule?.links?.join(', ')} /></label>
-    <label>标签<input name="tags" placeholder="#架构, #设计" defaultValue={rule?.tags?.join(', ')} /></label>
+    <label>名称<input autoFocus name="name" placeholder="例如：系统设计面试" required defaultValue={scope?.name} /></label>
+    <div class="recraft-muted">同类条件用逗号分隔，匹配任一项即可。不同类条件需同时满足。留空则包含全部卡片。</div>
+    <div class="recraft-pair">
+      <label>双链<input name="links" placeholder="[[项目 A]], [[项目 B]]" defaultValue={rule?.links?.join(', ')} /></label>
+      <label>标签<input name="tags" placeholder="#架构, #设计" defaultValue={rule?.tags?.join(', ')} /></label>
+    </div>
     <label>路径前缀<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
     <label>属性（每行一条，全部匹配）<textarea name="properties" placeholder="type=concept"
       defaultValue={Object.entries(rule?.properties ?? {}).map(pair => pair.join('=')).join('\n')} /></label>
-    <label>优先级<select name="priority">
-      {Object.entries(priorities).map(([key, label]) => <option selected={key === (scope?.priority ?? 'normal')} key={key} value={key}>{label}</option>)}
-    </select></label>
-    <label>目标保持率（可选，0.70–0.97）<input name="retention" type="number" min="0.7" max="0.97"
-      step="any" value={retention} disabled={!filtered} onInput={event => setRetention(event.currentTarget.value)} /></label>
-    {!filtered && <div class="recraft-muted">至少填写一项筛选条件后，才可单独覆写目标保持率（否则继承全局默认）。</div>}
+    <div class="recraft-pair">
+      <label>优先级<select name="priority">
+        {Object.entries(priorities).map(([key, label]) => <option selected={key === (scope?.priority ?? 'normal')} key={key} value={key}>{label}</option>)}
+      </select></label>
+      <label>目标保持率（可选，0.70–0.97）<input name="retention" type="number" min="0.7" max="0.97"
+        step="any" value={retention} disabled={!filtered} onInput={event => setRetention(event.currentTarget.value)} /></label>
+    </div>
+    {!filtered && <div class="recraft-muted">至少填写一项筛选条件才能单独设置保持率，留空时沿用全局设置。</div>}
     <label class="recraft-row"><input type="checkbox" name="paused" defaultChecked={scope?.paused} />暂停范围</label>
     {error && <div role="alert">{error}</div>}
     <div class="recraft-row">

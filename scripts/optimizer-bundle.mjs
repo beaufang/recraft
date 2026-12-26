@@ -18,7 +18,7 @@ export async function optimizerBundle() {
 }
 
 export function optimizerNotices() {
-  const packages = ['@open-spaced-repetition/binding-wasm32-wasip1', '@emnapi/core', '@emnapi/runtime',
+  const packages = ['preact', 'ts-fsrs', '@open-spaced-repetition/binding-wasm32-wasip1', '@emnapi/core', '@emnapi/runtime',
     '@emnapi/wasi-threads', '@tybys/wasm-util'];
   const notices = packages.map(id => id + '\n' + readFileSync(new URL('../node_modules/' + id + '/LICENSE', import.meta.url), 'utf8'));
   return '/*! @napi-rs/wasm-runtime (MIT)\n' + [...new Set(notices)].join('\n') + '\n*/';

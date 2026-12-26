@@ -1,6 +1,6 @@
 # Design Guide — Quiet Zen Focus（沉静禅意）
 
-Recraft 的视觉方向明确锁定为 **Quiet Zen Focus（沉静禅意）**，服务于需要深度主动回忆、反感视觉噪音与游戏化焦虑的成年学习者。
+Recraft 的视觉方向明确锁定为 **Quiet Zen Focus（沉静禅意）**，服务于需要深度主动回忆、反感视觉噪音与游戏化焦虑的学习者。
 
 ## 核心视觉原则
 

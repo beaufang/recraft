@@ -3,6 +3,7 @@ import type { SavedScope } from '../core';
 import type { BrowseFilter, NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
 import { BrowseView } from './components/BrowseView';
 import { HubView } from './components/HubView';
+import { IdentityPanel } from './components/IdentityPanel';
 import { DraftTriageView } from './components/DraftTriageView';
 import { RewriteQueueView } from './components/RewriteQueueView';
 import { ReviewSessionView } from './components/ReviewSessionView';
@@ -13,7 +14,7 @@ export interface AppProps extends WorkspaceProps {
   navigationRequest?: NavigationRequest;
 }
 
-type Panel = { kind: 'scope'; scope?: SavedScope } | { kind: 'reschedule' };
+type Panel = { kind: 'scope'; scope?: SavedScope } | { kind: 'reschedule' } | { kind: 'identity' };
 const globalSession: SessionOptions = { scope: { kind: 'all' }, label: '全局混合', budget: { kind: 'unlimited' } };
 
 export function App(props: AppProps) {
@@ -51,11 +52,13 @@ export function App(props: AppProps) {
       : tab === 'browse' ? <BrowseView {...props} initialFilter={filter} home={() => navigate('hub')} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
-        editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}>
+        editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}
+        identity={() => setPanel({ kind: 'identity' })}>
         {tab === 'drafts' ? <DraftTriageView {...props} />
           : tab === 'rewrite' ? <RewriteQueueView {...props} />
           : panel?.kind === 'scope' ? <SavedScopeEditor scope={panel.scope} save={save} close={close} />
-          : panel?.kind === 'reschedule' ? <SmoothReschedulePanel {...props} close={close} /> : null}
+          : panel?.kind === 'reschedule' ? <SmoothReschedulePanel {...props} close={close} />
+          : panel?.kind === 'identity' ? <IdentityPanel {...props} close={close} /> : null}
       </HubView>}
   </div>;
 }

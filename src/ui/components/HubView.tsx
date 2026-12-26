@@ -7,7 +7,6 @@ import {
   type TopicSummary,
 } from '../../core';
 import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
-import { statuses } from './CardGallery';
 import { showMenu } from '../menu';
 import { createScopeId } from '../scopes';
 
@@ -23,6 +22,7 @@ interface Props extends WorkspaceProps {
   start: (options: SessionOptions) => void;
   editScope: (scope?: SavedScope) => void;
   reschedule: () => void;
+  identity: () => void;
   children?: ComponentChildren;
 }
 
@@ -64,14 +64,12 @@ function topicName(topic: TopicSummary): string {
   return topic.origin === 'link' ? '[[' + topic.label + ']]' : '#' + topic.label;
 }
 
-function Dashboard({ cards, host, settings, start, editScope, reschedule, navigate }: Props) {
+function Dashboard({ cards, host, settings, start, editScope, reschedule, identity, navigate }: Props) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [budget, setBudget] = useState<SessionBudget>(budgets[2]![1]);
   const [deleting, setDeleting] = useState<string>();
-  const [fixing, setFixing] = useState(false);
-  const [showUnregistered, setShowUnregistered] = useState(false);
   const [, refresh] = useState(0);
   useEffect(() => {
     const timer = new Component();
@@ -85,14 +83,6 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
   const conflicts = host.getIdConflicts();
   const conflicted = conflicts.reduce((sum, group) => sum + group.cards.length, 0);
   const vacation = settings.vacationMode;
-  async function fix(action: () => Promise<unknown>) {
-    setFixing(true);
-    try {
-      await action();
-    } finally {
-      setFixing(false);
-    }
-  }
   const queue = buildReviewQueue(cards, { ...settings, vacationMode: false }, now);
   const topics = summarizeTopics(cards, settings, now);
   const { savedScopes } = settings;
@@ -145,38 +135,14 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
       前几天还有 {queue.overdueReviewCount} 张待复习
       <button disabled={vacation} onClick={reschedule}>分摊到未来几天<Icon name="arrow-right" /></button>
     </div>}
-    {!!unregistered.length && <section class="recraft-note">
-      <div class="recraft-row recraft-between">
-        <span>{unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习</span>
-        {unregistered.length > 1 && <button disabled={fixing}
-          onClick={() => void fix(() => host.registerCards(unregistered.map(note => note.path)))}>全部补上 ID</button>}
-      </div>
-      <div class="recraft-note-rows">
-        {unregistered.slice(0, showUnregistered ? undefined : 6).map(note => <div key={note.path} class="recraft-row recraft-between">
-          <span class="recraft-row">{note.path}<span class="recraft-muted">{statuses[note.status]}</span></span>
-          <span class="recraft-row">
-            <button onClick={() => void host.openCardForEdit(note.path)}>打开</button>
-            <button disabled={fixing} onClick={() => void fix(() => host.registerCards([note.path]))}>补上 ID</button>
-          </span>
-        </div>)}
-        {unregistered.length > 6 && <button onClick={() => setShowUnregistered(!showUnregistered)}>
-          {showUnregistered ? '收起' : '查看全部 ' + unregistered.length + ' 篇'}<Icon name={showUnregistered ? 'chevron-up' : 'chevron-down'} />
-        </button>}
-      </div>
-    </section>}
-    {!!conflicts.length && <section class="recraft-note">
-      {conflicted} 张卡片的 ID 与另一张重复，复习记录会混在一起。复制出来的那一张应作为新卡片。
-      {conflicts.map(group => <div key={group.id} class="recraft-note-rows">
-        <span class="recraft-muted">{group.id}</span>
-        {group.cards.map(card => <div key={card.path} class="recraft-row recraft-between">
-          <span>{card.path}</span>
-          <span class="recraft-row">
-            <button onClick={() => void host.openCardForEdit(card.path)}>打开</button>
-            <button disabled={fixing} onClick={() => void fix(() => host.renewCardId(card.path))}>作为新卡片</button>
-          </span>
-        </div>)}
-      </div>)}
-    </section>}
+    {!!unregistered.length && <div class="recraft-row recraft-between recraft-note">
+      {unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习
+      <button onClick={identity}>处理<Icon name="arrow-right" /></button>
+    </div>}
+    {!!conflicts.length && <div class="recraft-row recraft-between recraft-note">
+      {conflicted} 张卡片的 ID 与另一张重复
+      <button onClick={identity}>处理<Icon name="arrow-right" /></button>
+    </div>}
     {!!damaged.length && <section class="recraft-note">
       以下卡片的调度信息需要修复，已暂时移出复习队列。
       {damaged.map(card => <div key={card.path} class="recraft-row recraft-between">

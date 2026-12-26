@@ -11,6 +11,7 @@ import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatt
 import { App as RecraftApp } from '../src/ui/App';
 import { orderCards } from '../src/ui/components/useBrowseCards';
 import { BrowseView } from '../src/ui/components/BrowseView';
+import { IdentityPanel } from '../src/ui/components/IdentityPanel';
 import { ReviewSessionView } from '../src/ui/components/ReviewSessionView';
 import { SavedScopeEditor } from '../src/ui/components/SavedScopeEditor';
 import { SmoothReschedulePanel } from '../src/ui/components/SmoothReschedulePanel';
@@ -237,7 +238,7 @@ describe('live review workspace', () => {
     const editScope = vi.fn();
     const show = (patch: Partial<typeof props.settings> = {}) => render(<HubView {...props} cards={cards}
       settings={{ ...props.settings, savedScopes, ...patch }} tab="hub" navigate={navigate} start={start}
-      editScope={editScope} reschedule={vi.fn()} />, root);
+      editScope={editScope} reschedule={vi.fn()} identity={vi.fn()} />, root);
     return { show, start, navigate, editScope, updateSettings };
   }
 
@@ -382,73 +383,79 @@ describe('live review workspace', () => {
     await act(() => {
       render(<HubView {...props} cards={[card('Damaged', { fsrsError: 'invalid' })]}
         settings={{ ...DEFAULT_SETTINGS, savedScopes }} tab="hub" navigate={vi.fn()} start={vi.fn()}
-        editScope={vi.fn()} reschedule={vi.fn()} />, root);
+        editScope={vi.fn()} reschedule={vi.fn()} identity={vi.fn()} />, root);
     });
     expect(root.textContent).not.toContain('目标 95%');
     button('打开修复').click();
     expect(openCardForEdit).toHaveBeenCalledWith('Damaged.md');
   });
 
-  it('names each note that lacks an identity, opens it and registers it only on request', async () => {
+  it('keeps the hub to one line about notes without an identity and sends the reader to a page to act', async () => {
+    const { props, host } = fixture();
+    vi.mocked(host.getUnregisteredCards).mockReturnValue([
+      { path: 'Cards/B.md', title: 'B', status: 'draft' }, { path: 'Cards/A.md', title: 'A', status: 'active' },
+    ]);
+    const identity = vi.fn();
+    await act(() => {
+      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()}
+        identity={identity} />, root);
+    });
+    expect(root.textContent).toContain('2 篇笔记有卡片状态但缺少 ID，暂不参与复习');
+    expect(root.textContent).not.toContain('Cards/A.md');
+    expect(host.registerCards).not.toHaveBeenCalled();
+    await act(() => { button('处理').click(); });
+    expect(identity).toHaveBeenCalledTimes(1);
+  });
+
+  it('chooses notes without an identity on their own page and registers them together', async () => {
     const { props, host, openCardForEdit } = fixture();
     vi.mocked(host.getUnregisteredCards).mockReturnValue([
       { path: 'Cards/B.md', title: 'B', status: 'draft' }, { path: 'Cards/A.md', title: 'A', status: 'active' },
     ]);
-    await act(() => {
-      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
-    });
-    expect(root.textContent).toContain('2 篇笔记有卡片状态但缺少 ID，暂不参与复习');
-    // Each row says which note it is and what it claims to be, so the reader can judge it before acting.
-    const rows = [...root.querySelectorAll('.recraft-note-rows > .recraft-row')];
-    expect(rows.map(node => node.textContent)).toEqual(['Cards/B.md草稿打开补上 ID', 'Cards/A.md复习中打开补上 ID']);
-    expect(host.registerCards).not.toHaveBeenCalled();
-    await act(() => { button('打开').click(); });
+    const close = vi.fn();
+    await act(() => { render(<IdentityPanel {...props} close={close} />, root); });
+    const pick = () => [...root.querySelectorAll<HTMLInputElement>('.recraft-pick input')];
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect([...root.querySelectorAll('.recraft-pick')].map(node => node.textContent)).toEqual([
+      'Cards/B.md草稿打开', 'Cards/A.md复习中打开',
+    ]);
+    expect(button('补上 ID').disabled).toBe(true);
+    await act(() => { pick()[1]!.click(); });
+    expect(button('为选中的 1 篇补上 ID').disabled).toBe(false);
+    // Select all covers the rest.
+    await act(() => { root.querySelector<HTMLInputElement>('.recraft-panel > label input')!.click(); });
+    await act(() => { button('为选中的 2 篇补上 ID').click(); });
+    expect(host.registerCards).toHaveBeenCalledExactlyOnceWith(['Cards/B.md', 'Cards/A.md']);
+    // Everything listed was registered, so the page closes by itself.
+    await settle();
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(() => { pick()[0]!.closest('.recraft-pick')!.querySelector('button')!.click(); });
     expect(openCardForEdit).toHaveBeenCalledWith('Cards/B.md');
-    // One note at a time, for the ones the reader has judged…
-    await act(() => { rows[1]!.querySelectorAll('button')[1]!.click(); });
-    expect(host.registerCards).toHaveBeenCalledExactlyOnceWith(['Cards/A.md']);
-    // …or all of them at once, once the earlier request has settled.
-    await act(async () => { await Promise.resolve(); });
-    vi.mocked(host.registerCards).mockClear();
-    expect(button('全部补上 ID').disabled).toBe(false);
-    await act(() => { button('全部补上 ID').click(); });
-    expect(host.registerCards).toHaveBeenCalledWith(['Cards/B.md', 'Cards/A.md']);
   });
 
-  it('keeps a long list of notes without an identity to six rows until asked for all', async () => {
-    const { props, host } = fixture();
-    vi.mocked(host.getUnregisteredCards).mockReturnValue(Array.from({ length: 8 }, (_, index) =>
-      ({ path: `Cards/${index}.md`, title: String(index), status: 'draft' as const })));
-    await act(() => {
-      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
-    });
-    expect(root.querySelectorAll('.recraft-note-rows > .recraft-row')).toHaveLength(6);
-    expect(root.textContent).toContain('Cards/5.md');
-    expect(root.textContent).not.toContain('Cards/6.md');
-    await act(() => { button('查看全部 8 篇').click(); });
-    expect(root.querySelectorAll('.recraft-note-rows > .recraft-row')).toHaveLength(8);
-  });
-
-  it('lists the cards that share an identity and lets the copy become a card of its own', async () => {
+  it('shows cards that share an identity on the same page and keeps it open while they remain', async () => {
     const { props, host, openCardForEdit } = fixture();
+    vi.mocked(host.getUnregisteredCards).mockReturnValue([{ path: 'Cards/B.md', title: 'B', status: 'draft' }]);
     vi.mocked(host.getIdConflicts).mockReturnValue([
       { id: 'twin', cards: [card('Original'), card('Copy', { path: 'Cards/Copy.md' })] },
     ]);
-    await act(() => {
-      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
-    });
+    const close = vi.fn();
+    await act(() => { render(<IdentityPanel {...props} close={close} />, root); });
     expect(root.textContent).toContain('2 张卡片的 ID 与另一张重复');
     expect(root.textContent).toContain('twin');
-    // The copy is the last row of its group; either row can be chosen, and either can be opened first.
-    const open = [...root.querySelectorAll<HTMLButtonElement>('.recraft-note-rows button')]
-      .filter(node => node.textContent?.includes('打开'));
-    expect(open).toHaveLength(2);
-    await act(() => { open[1]!.click(); });
+    // Either twin can be looked at first: the copy is the last row of its group.
+    const open = [...root.querySelectorAll<HTMLButtonElement>('button')].filter(node => node.textContent === '打开');
+    expect(open).toHaveLength(3);
+    await act(() => { open[2]!.click(); });
     expect(openCardForEdit).toHaveBeenCalledWith('Cards/Copy.md');
-    const rows = [...root.querySelectorAll('button')].filter(node => node.textContent?.includes('作为新卡片'));
-    expect(rows).toHaveLength(2);
-    await act(() => { rows[1]!.click(); });
-    expect(host.renewCardId).toHaveBeenCalledExactlyOnceWith('Cards/Copy.md');
+    await act(() => { button('作为新卡片').click(); });
+    expect(host.renewCardId).toHaveBeenCalledExactlyOnceWith('Original.md');
+    // Registering the last note leaves a conflict to settle, so the page stays.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(() => { root.querySelector<HTMLInputElement>('.recraft-panel > label input')!.click(); });
+    await act(() => { button('为选中的 1 篇补上 ID').click(); });
+    expect(host.registerCards).toHaveBeenCalledExactlyOnceWith(['Cards/B.md']);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('clears and disables retention when the last filter is removed', async () => {

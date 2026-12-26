@@ -123,11 +123,30 @@
   font-size: var(--rc-small);
 }
 
-/* Rows of a note: files that share an identity, or notes that still lack one. */
+/* Rows of a note: files that share one identity. */
 .recraft-note-rows {
   display: grid;
   gap: 6px;
   margin-top: 10px;
+}
+
+/* A note the reader may register. The row is the hover target; the label is the checkbox target. */
+.recraft-pick {
+  min-height: 44px;
+  padding: 4px 10px;
+  margin-inline: -10px;
+  border-radius: 8px;
+}
+
+.recraft-pick:hover {
+  background: var(--rc-soft);
+}
+
+.recraft-pick-label {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  cursor: pointer;
 }
 
 .recraft-pill,

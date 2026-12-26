@@ -22,6 +22,9 @@ vi.mock('obsidian', () => ({
   Notice: class { constructor(message: string) { notice(message); } },
   requireApiVersion: () => true,
 }));
+// The plugin schedules view refreshes on the next frame; node has no frames, so the next tick stands in.
+vi.stubGlobal('window', { requestAnimationFrame: (run: () => void) => setTimeout(run, 0) });
+
 vi.mock('../src/ui', () => ({
   RECRAFT_VIEW_TYPE: 'workspace',
   RecraftView: class {

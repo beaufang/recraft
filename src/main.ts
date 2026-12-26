@@ -386,7 +386,10 @@ export default class RecraftPlugin extends Plugin {
   private refreshOpenViews(): void {
     if (this.refreshQueued) return;
     this.refreshQueued = true;
-    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (run: () => void) => setTimeout(run, 0);
+    const frame = (run: () => void) => {
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+      else window.setTimeout(run, 0);
+    };
     frame(() => {
       this.refreshQueued = false;
       for (const leaf of this.app.workspace.getLeavesOfType(RECRAFT_VIEW_TYPE)) {

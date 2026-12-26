@@ -7,6 +7,11 @@ import type {
 
 export type WorkspaceTab = 'hub' | 'browse' | 'review' | 'drafts' | 'rewrite';
 
+export interface BrowseFilter {
+  topic?: string;
+  status?: CardStatus | 'due' | 'short' | 'new';
+}
+
 export interface NavigationRequest {
   tab: WorkspaceTab;
   panel?: 'scope' | 'reschedule';
@@ -25,6 +30,7 @@ export interface RecraftViewHost {
   updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
   getCards(): readonly CardRecord[];
   getContentRevision(): number;
+  getCardRevision(path: string): number;
   getContextRevision(): number;
   getViewLeaf(): WorkspaceLeaf;
   readCardMarkdown(cardPath: string): Promise<string | null>;

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import type { SavedScope } from '../core';
-import type { NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
+import type { BrowseFilter, NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
 import { BrowseView } from './components/BrowseView';
 import { HubView } from './components/HubView';
 import { DraftTriageView } from './components/DraftTriageView';
@@ -19,9 +19,11 @@ const globalSession: SessionOptions = { scope: { kind: 'all' }, label: '全局�
 export function App(props: AppProps) {
   const [tab, setTab] = useState<WorkspaceTab>('hub');
   const [session, setSession] = useState(globalSession);
+  const [filter, setFilter] = useState<BrowseFilter>();
   const [panel, setPanel] = useState<Panel>();
   const close = () => setPanel(undefined);
-  function navigate(next: WorkspaceTab) {
+  function navigate(next: WorkspaceTab, initialFilter?: BrowseFilter) {
+    setFilter(initialFilter);
     close();
     setTab(next);
   }
@@ -46,7 +48,7 @@ export function App(props: AppProps) {
   return <div class="recraft-root">
     {tab === 'review'
       ? <ReviewSessionView {...props} options={session} home={() => navigate('hub')} />
-      : tab === 'browse' ? <BrowseView {...props} home={() => navigate('hub')} />
+      : tab === 'browse' ? <BrowseView {...props} initialFilter={filter} home={() => navigate('hub')} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
         editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}>

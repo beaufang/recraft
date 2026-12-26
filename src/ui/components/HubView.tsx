@@ -3,10 +3,12 @@ import { Component } from 'obsidian';
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
-  buildReviewQueue, resolveCardPolicy, summarizeTopics, type SavedScope, type SessionBudget,
+  buildReviewQueue, resolveCardPolicy, summarizeTopics, type AdHocScope, type SavedScope, type SessionBudget,
+  type TopicSummary,
 } from '../../core';
-import type { SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
-import { createScopeId, priorities } from '../scopes';
+import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
+import { showMenu } from '../menu';
+import { createScopeId } from '../scopes';
 
 const budgets: [string, SessionBudget][] = [
   ['5 分钟', { kind: 'minutes', limit: 5 }], ['10 分钟', { kind: 'minutes', limit: 10 }],
@@ -16,7 +18,7 @@ const budgets: [string, SessionBudget][] = [
 
 interface Props extends WorkspaceProps {
   tab: WorkspaceTab;
-  navigate: (tab: WorkspaceTab) => void;
+  navigate: (tab: WorkspaceTab, filter?: BrowseFilter) => void;
   start: (options: SessionOptions) => void;
   editScope: (scope?: SavedScope) => void;
   reschedule: () => void;
@@ -48,6 +50,19 @@ export function HubView(props: Props) {
   </main>;
 }
 
+const origins = { tag: '标签分组', link: '来源笔记', custom: '自定义范围' } as const;
+const originIcons = { tag: 'hash', link: 'link-2', custom: 'bookmark' } as const;
+
+function topicScope(topic: TopicSummary): AdHocScope {
+  if (topic.kind === 'saved') return { kind: 'saved', scopeId: topic.id };
+  return topic.origin === 'link' ? { kind: 'link', target: topic.label } : { kind: 'tag', tag: topic.label };
+}
+
+function topicName(topic: TopicSummary): string {
+  if (topic.kind === 'saved') return topic.label;
+  return topic.origin === 'link' ? '[[' + topic.label + ']]' : '#' + topic.label;
+}
+
 function Dashboard({ cards, host, settings, start, editScope, reschedule, navigate }: Props) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -67,17 +82,11 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
   const queue = buildReviewQueue(cards, { ...settings, vacationMode: false }, now);
   const topics = summarizeTopics(cards, settings, now);
   const { savedScopes } = settings;
-  const savedTopics = new Set(savedScopes.flatMap(({ rule }) => {
-    if (rule.pathPrefixes?.length || Object.keys(rule.properties ?? {}).length) return [];
-    const targets = [...(rule.links ?? []).map(link => 'link:' + link.replace(/^\[\[|\]\]$/g, '')),
-      ...(rule.tags ?? []).map(tag => 'tag:' + tag.replace(/^#/, ''))];
-    return targets.length === 1 ? targets.map(target => target.toLowerCase()) : [];
-  }));
   const ready = queue.items.length;
   const waiting = !ready && cards.some(card => !card.fsrsError && card.status === 'active' &&
     !resolveCardPolicy(card, settings).isPausedByScope &&
     (card.fsrs?.state === 'learning' || card.fsrs?.state === 'relearning'));
-  const visible = topics.filter(t => (filter === 'all' || filter === t.kind)
+  const visible = topics.filter(t => (filter === 'all' || (filter === 'saved' ? t.kind === 'saved' : t.origin === filter))
     && t.label.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(b.kind === 'saved') - Number(a.kind === 'saved')
       || b.dueCount + b.newCount - a.dueCount - a.newCount);
@@ -100,9 +109,11 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
       <h1>{vacation ? '复习已暂停' : ready ? '今日聚焦' : !cards.length ? '从第一张卡片开始' :
         waiting ? '稍后再巩固' : '今天的复习已完成'}</h1>
       {vacation ? <p>假期中，复习记录会为你保留。</p> : ready ? <div class="recraft-counts">
-        <span>到期 <b>{queue.dueReviewCount}</b></span>
-        <span>短期巩固 <b>{queue.shortTermCount}</b></span>
-        <span>新卡 <b>{queue.newCardCount}</b></span>
+        {([['due', '到期', queue.dueReviewCount], ['short', '短期巩固', queue.shortTermCount],
+          ['new', '新卡', queue.newCardCount]] as const).map(([status, label, count]) =>
+          <button key={status} onClick={() => navigate('browse', { status })}>
+            {label}<b>{count}</b><Icon name="chevron-right" />
+          </button>)}
       </div> : <p>{!cards.length ? '新建一张问答卡，或在笔记里选中文字创建卡片。' :
         waiting ? '短期复习还未到时间，也可以提前巩固。' : '没有到期的卡片，可以整理草稿或添加新卡。'}</p>}
       <div class="recraft-row recraft-between recraft-start">
@@ -129,9 +140,12 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
     <section>
       <div class="recraft-row recraft-between recraft-section-title">
         <h2>按主题复习</h2>
-        <div class="recraft-row">
-          {(topics.length > 6 || query) && <input type="search" aria-label="搜索主题" placeholder="搜索主题" value={query}
-            onInput={e => setQuery(e.currentTarget.value)} />}
+        <div class="recraft-row recraft-topic-tools">
+          <label class="recraft-search">
+            <Icon name="search" />
+            <input type="search" aria-label="搜索主题" placeholder="搜索主题" value={query}
+              onInput={e => setQuery(e.currentTarget.value)} />
+          </label>
           <button onClick={() => editScope()}><Icon name="plus" />新建范围</button>
         </div>
       </div>
@@ -141,42 +155,63 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
       </div>}
       {!visible.length && <p class="recraft-muted">{topics.length ? '没有匹配的主题。' : '卡片里的双链和标签会自动汇集在这里。'}</p>}
       <div class="recraft-topics">
-        {visible.slice(0, expanded ? undefined : 6).map(({ kind, id, label, dueCount, newCount, activeCount, desiredRetention }) => {
-          const scope = kind === 'saved' ? savedScopes.find(item => item.id === id) : undefined;
-          const name = kind === 'link' ? '[[' + label + ']]' : kind === 'tag' ? '#' + label : label;
-          const saved = savedTopics.has(kind + ':' + id);
-          const count = dueCount + newCount;
-          return <article class="recraft-topic" key={kind + ':' + id}>
-            <button class="recraft-topic-open" disabled={vacation || scope?.paused || !count}
-              onClick={() => start({ label: name, budget,
-                scope: kind === 'link' ? { kind, target: label } : kind === 'tag' ? { kind, tag: label } : { kind, scopeId: id } })}>
-              <span class="recraft-topic-name"><Icon name={scope ? 'bookmark' : kind === 'link' ? 'link-2' : 'hash'} />
-                <strong>{label}</strong></span>
-              <span class="recraft-topic-info">
-                {scope?.paused ? '已暂停' : count ? count + ' 张待复习' : '暂无到期'} · 共 {activeCount} 张
-              </span>
-              {scope && <span class="recraft-muted">{priorities[scope.priority]}
-                {desiredRetention && ' · 目标 ' + Number((desiredRetention * 100).toFixed(2)) + '%'}</span>}
-            </button>
-            {scope ? <div class="recraft-row recraft-manage">
-              {deleting === id ? <>
-                <button onClick={() => { replace(savedScopes.filter(item => item.id !== id)); setDeleting(undefined); }}>确认删除范围</button>
+        {visible.slice(0, expanded || query ? undefined : 6).map(topic => {
+          const saved = topic.kind === 'saved' ? savedScopes.find(item => item.id === topic.id) : undefined;
+          const due = topic.dueCount + topic.newCount;
+          const browse = () => navigate('browse', {
+            topic: topic.kind + ':' + (saved ? topic.id : topic.label), status: 'active',
+          });
+          const setPaused = (paused: boolean) => replace(savedScopes.map(item =>
+            item.id === topic.id ? { ...item, paused } : item));
+          return <article key={topic.kind + ':' + topic.id}
+            class={'recraft-topic' + (saved ? ' is-saved' : '') + (topic.paused ? ' is-paused' : '')
+              + (topic.priority === 'high' ? ' is-priority' : '')}>
+            <div class="recraft-topic-head">
+              <Icon name={originIcons[topic.origin]} /><strong>{topic.label}</strong>
+              {saved && <span class="recraft-pill">已保存</span>}
+              {topic.paused && <span class="recraft-pill is-paused">已暂停</span>}
+            </div>
+            <div class="recraft-topic-sub">
+              <span>{origins[topic.origin]}</span>
+              {topic.mergedTags?.map(tag => <span class="recraft-tag" key={tag}>#{tag}</span>)}
+            </div>
+            <p class="recraft-topic-stat"><b>{due}</b> 张待复习<span>共 {topic.activeCount} 张</span></p>
+            <div class={'recraft-topic-foot' + (deleting === topic.id ? ' is-confirming' : '')}>
+              {deleting === topic.id ? <>
+                <span class="recraft-topic-confirm">删除「{topic.label}」？</span>
+                <button onClick={() => { replace(savedScopes.filter(item => item.id !== topic.id)); setDeleting(undefined); }}>
+                  确认删除
+                </button>
                 <button onClick={() => setDeleting(undefined)}>取消</button>
               </> : <>
-                <button onClick={() => replace(savedScopes.map(item => item.id === id
-                  ? { ...scope, paused: !scope.paused } : item))}>{scope.paused ? '恢复' : '暂停'}</button>
-                <button onClick={() => editScope(scope)}>编辑</button>
-                <button aria-label="删除范围" onClick={() => setDeleting(id)}><Icon name="trash-2" /></button>
+                {vacation ? <span class="recraft-topic-quiet">假期中</span>
+                  : topic.paused ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>
+                    <Icon name="play" />恢复复习</button>
+                  : due ? <button class="recraft-topic-start"
+                    onClick={() => start({ label: topicName(topic), budget, scope: topicScope(topic) })}>
+                    开始复习<Icon name="arrow-right" /></button>
+                  : <span class="recraft-topic-quiet">今天不用复习</span>}
+                <button class="recraft-topic-link" onClick={browse}>浏览</button>
+                <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
+                  onClick={event => showMenu(event.currentTarget, event, saved ? [
+                    { title: topic.paused ? '恢复范围' : '暂停范围', icon: topic.paused ? 'play' : 'pause',
+                      onClick: () => setPaused(!topic.paused) },
+                    { title: '编辑', icon: 'pencil-line', onClick: () => editScope(saved) },
+                    { title: '删除范围', icon: 'trash-2', warning: true, onClick: () => setDeleting(topic.id) },
+                  ] : [{
+                    title: '保存为复习范围', icon: 'bookmark-plus',
+                    onClick: () => replace([...savedScopes, {
+                      id: createScopeId(), name: topicName(topic),
+                      rule: topic.origin === 'link' ? { links: [topic.label] } : { tags: [topic.label] },
+                      priority: 'normal', paused: false,
+                    }]),
+                  }])}><Icon name="ellipsis" /></button>
               </>}
-            </div> : <button class="recraft-bookmark" aria-label={saved ? '已保存' : '保存为复习范围'} disabled={saved}
-              onClick={() => replace([...savedScopes, {
-                id: createScopeId(), name, rule: kind === 'link' ? { links: [label] } : { tags: [label] },
-                priority: 'normal', paused: false,
-              }])}><Icon name={saved ? 'bookmark-check' : 'bookmark-plus'} /></button>}
+            </div>
           </article>;
         })}
       </div>
-      {visible.length > 6 && <button onClick={() => setExpanded(!expanded)}>
+      {visible.length > 6 && !query && <button onClick={() => setExpanded(!expanded)}>
         {expanded ? '收起' : '查看全部 ' + visible.length + ' 个主题'}<Icon name={expanded ? 'chevron-up' : 'chevron-down'} />
       </button>}
     </section>

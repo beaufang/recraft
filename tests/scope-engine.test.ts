@@ -98,23 +98,57 @@ describe('card policy', () => {
 });
 
 describe('topic summaries', () => {
+  const library = [
+    voice,
+    card('due', { fsrs: review(), links: ['note', '[[Note]]'], tags: ['work', '#WORK/agent'] }),
+    card('step', { fsrs: review({ state: 'learning' }), tags: ['work'] }),
+    card('later', { fsrs: review({ due: new Date(2027, 0, 1).toISOString() }), tags: ['work'] }),
+    card('draft', { status: 'draft', tags: ['draft-only'] }),
+  ];
+
   it('counts each active card once per topic, including ancestor tags and basename matches', () => {
-    const topics = summarizeTopics([
-      voice,
-      card('due', { fsrs: review(), links: ['note', '[[Note]]'], tags: ['work', '#WORK/agent'] }),
-      card('step', { fsrs: review({ state: 'learning' }), tags: ['work'] }),
-      card('later', { fsrs: review({ due: new Date(2027, 0, 1).toISOString() }), tags: ['work'] }),
-      card('draft', { status: 'draft', tags: ['draft-only'] }),
-    ], settings, now);
-    expect(topics.map(t => [t.kind, t.id, t.dueCount, t.activeCount, t.newCount])).toEqual([
-      ['saved', 'voice', 2, 4, 1],
-      ['tag', 'work', 2, 4, 1],
-      ['link', 'note', 1, 2, 1],
-      ['saved', 'notes', 1, 2, 1],
-      ['tag', 'work/agent', 1, 2, 1],
-      ['link', 'folder/note', 0, 1, 1],
-      ['saved', 'other', 0, 0, 0],
+    const topics = summarizeTopics(library, DEFAULT_SETTINGS, now);
+    expect(topics.map(t => [t.kind, t.origin, t.id, t.dueCount, t.activeCount, t.newCount])).toEqual([
+      ['tag', 'tag', 'work', 2, 4, 1],
+      ['link', 'link', 'note', 1, 2, 1],
+      ['link', 'link', 'folder/note', 0, 1, 1],
+    ]);
+    // Both cards tagged work/agent also link to the same note, so the tag rides on that note.
+    expect(topics[1]!.mergedTags).toEqual(['Work/Agent']);
+  });
+
+  it('lets a saved scope stand in for the tag or note it mirrors and keep its own policy', () => {
+    const topics = summarizeTopics(library, settings, now);
+    expect(topics.map(t => [t.kind, t.origin, t.id, t.dueCount, t.activeCount, t.newCount])).toEqual([
+      ['saved', 'tag', 'voice', 2, 4, 1],
+      ['saved', 'link', 'notes', 1, 2, 1],
+      ['link', 'link', 'folder/note', 0, 1, 1],
+      ['saved', 'tag', 'other', 0, 0, 0],
     ]);
     expect(topics[0]).toMatchObject({ paused: true, priority: 'low', desiredRetention: 0.95 });
+    expect(topics[1]!.mergedTags).toEqual(['Work/Agent']);
+  });
+
+  it('keeps a tag as its own topic while it spans several notes', () => {
+    const cards = [
+      card('a', { links: ['Plan'], tags: ['systems'] }),
+      card('b', { links: ['Plan'], tags: ['systems'] }),
+    ];
+    expect(summarizeTopics(cards, DEFAULT_SETTINGS, now).map(t => [t.kind, t.label, t.mergedTags])).toEqual([
+      ['link', 'Plan', ['systems']],
+    ]);
+    expect(summarizeTopics([...cards, card('c', { links: ['Other'], tags: ['systems'] })], DEFAULT_SETTINGS, now)
+      .map(t => [t.kind, t.label, t.activeCount])).toEqual([['tag', 'systems', 3], ['link', 'Plan', 2], ['link', 'Other', 1]]);
+  });
+
+  it('never folds a tag the reader saved, and marks combined filters as custom', () => {
+    const savedScopes = [scope('focus', { tags: ['systems'] }), scope('mix', { tags: ['systems'], pathPrefixes: ['Cards/'] })];
+    const topics = summarizeTopics([card('a', { path: 'Cards/a.md', links: ['Plan'], tags: ['systems'] })],
+      { ...DEFAULT_SETTINGS, savedScopes }, now);
+    expect(topics.map(t => [t.kind, t.origin, t.id, t.mergedTags])).toEqual([
+      ['saved', 'tag', 'focus', undefined],
+      ['saved', 'custom', 'mix', undefined],
+      ['link', 'link', 'plan', undefined],
+    ]);
   });
 });

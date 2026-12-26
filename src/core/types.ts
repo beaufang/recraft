@@ -20,6 +20,8 @@ export interface FsrsCardState {
 }
 
 export interface CardRecord {
+  readonly createdAt?: number;
+  readonly modifiedAt?: number;
   readonly path: string;
   readonly title: string;
   readonly status: CardStatus;
@@ -76,10 +78,17 @@ export type AdHocScope =
   | { readonly kind: 'link'; readonly target: string }
   | { readonly kind: 'tag'; readonly tag: string };
 
+/** What groups the cards of a topic. */
+export type TopicOrigin = 'tag' | 'link' | 'custom';
+
 export interface TopicSummary {
   readonly id: string;
   readonly kind: Exclude<AdHocScope['kind'], 'all'>;
+  /** A saved scope that mirrors one tag or note keeps that origin. */
+  readonly origin: TopicOrigin;
   readonly label: string;
+  /** Tags whose cards all belong to this note, shown as chips instead of separate topics. */
+  readonly mergedTags?: readonly string[];
   readonly dueCount: number;
   readonly newCount: number;
   readonly activeCount: number;

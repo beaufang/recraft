@@ -128,6 +128,7 @@ export default class RecraftPlugin extends Plugin {
       updateSettings: patch => this.updateSettings(patch),
       getCards: () => [...this.cardMap.values()],
       getContentRevision: () => this.contentRevision,
+      getCardRevision: path => this.fileRevisions.get(path) ?? 0,
       getContextRevision: () => this.contextRevision,
       getViewLeaf: () => leaf,
       readCardMarkdown: async path => {

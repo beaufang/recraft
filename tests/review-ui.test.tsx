@@ -3,8 +3,10 @@ import type { App, TFile } from 'obsidian';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord } from '../src/core';
+import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type RecraftSettings, type SavedScope } from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
+import { App as RecraftApp } from '../src/ui/App';
+import { orderCards } from '../src/ui/components/useBrowseCards';
 import { BrowseView } from '../src/ui/components/BrowseView';
 import { ReviewSessionView } from '../src/ui/components/ReviewSessionView';
 import { SavedScopeEditor } from '../src/ui/components/SavedScopeEditor';
@@ -18,9 +20,43 @@ vi.mock('../src/core', async importOriginal => {
   return { ...core, previewReview: vi.fn(core.previewReview) };
 });
 
+// The native menu keeps its items so tests can pick one without a real window.
+const { FakeMenu } = vi.hoisted(() => {
+  interface FakeItem {
+    title: string;
+    warning: boolean;
+    click?: () => void;
+    setTitle(title: string): FakeItem;
+    setIcon(): FakeItem;
+    setWarning(warning: boolean): FakeItem;
+    onClick(fn: () => void): FakeItem;
+  }
+  class FakeMenu {
+    static last: FakeMenu | undefined;
+    items: FakeItem[] = [];
+    constructor() { FakeMenu.last = this; }
+    addItem(cb: (item: FakeItem) => void) {
+      const item: FakeItem = {
+        title: '', warning: false,
+        setTitle(title) { this.title = title; return this; },
+        setIcon() { return this; },
+        setWarning(warning) { this.warning = warning; return this; },
+        onClick(fn) { this.click = fn; return this; },
+      };
+      this.items.push(item);
+      cb(item);
+      return item;
+    }
+    showAtMouseEvent() {}
+    showAtPosition() {}
+  }
+  return { FakeMenu };
+});
+
 vi.mock('obsidian', () => ({
   setIcon: vi.fn(),
   ItemView: class {},
+  Menu: FakeMenu,
   Component: class {
     cleanups: (() => void)[] = [];
     load() {}
@@ -51,6 +87,8 @@ Object.assign(HTMLElement.prototype, {
 
 const root = document.body;
 const button = (label: string) => [...root.querySelectorAll('button')].find(b => b.textContent?.includes(label))!;
+const topicCard = (label: string) => [...root.querySelectorAll('.recraft-topic')].find(node => node.textContent?.includes(label))!;
+const menuItem = (title: string) => FakeMenu.last!.items.find(item => item.title === title)!;
 const key = (value: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: value }));
 afterEach(() => { render(null, root); });
 afterAll(() => {
@@ -75,8 +113,10 @@ function fixture() {
   const openCardForEdit = vi.fn();
   const openInternalLink = vi.fn();
   const host = {
-    getViewLeaf: () => leaf, readCardMarkdown, submitReview, openCardForEdit, openInternalLink, resolveContextLinks: () => [],
+    getViewLeaf: () => leaf, getCardRevision: () => 0, readCardMarkdown, submitReview, openCardForEdit, openInternalLink, resolveContextLinks: () => [],
   } as unknown as RecraftViewHost;
+  const updateSettings = vi.fn(async (_patch: Partial<RecraftSettings>) => true);
+  (host as unknown as { updateSettings: typeof updateSettings }).updateSettings = updateSettings;
   const record = () => card('Test', readCardFrontmatter(fm)!);
   const props: WorkspaceProps = {
     app, host, settings: DEFAULT_SETTINGS, contentRevision: 0, contextRevision: 0, cards: [record()],
@@ -89,7 +129,7 @@ function fixture() {
     await act(async () => { await Promise.resolve(); });
   }
   const remote = (time: Date) => commitCardReview(app, file, null, () => applyReview(null, file.path, 3, time));
-  return { fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown };
+  return { fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown, updateSettings };
 }
 
 describe('live review workspace', () => {
@@ -124,22 +164,72 @@ describe('live review workspace', () => {
     expect(button('揭晓答案')).toBeTruthy();
   });
 
-  it('uses the selected budget for topic cards and respects vacation mode', async () => {
-    const { props } = fixture();
+  function hub(cards: CardRecord[], savedScopes: readonly SavedScope[] = []) {
+    const { props, updateSettings } = fixture();
     const start = vi.fn();
-    const cards = [card('Topic', { tags: ['systems'] })];
-    const hub = (vacationMode: boolean) => render(<HubView {...props} cards={cards}
-      settings={{ ...props.settings, vacationMode }} tab="hub" navigate={vi.fn()} start={start}
-      editScope={vi.fn()} reschedule={vi.fn()} />, root);
-    await act(() => { hub(false); });
+    const navigate = vi.fn();
+    const editScope = vi.fn();
+    const show = (patch: Partial<typeof props.settings> = {}) => render(<HubView {...props} cards={cards}
+      settings={{ ...props.settings, savedScopes, ...patch }} tab="hub" navigate={navigate} start={start}
+      editScope={editScope} reschedule={vi.fn()} />, root);
+    return { show, start, navigate, editScope, updateSettings };
+  }
+
+  it('starts a topic with the selected budget and goes quiet on vacation', async () => {
+    const view = hub([card('Topic', { tags: ['systems'] })]);
+    await act(() => { view.show(); });
     await act(() => button('5 分钟').click());
-    await act(() => button('systems').click());
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      budget: { kind: 'minutes', limit: 5 }, scope: { kind: 'tag', tag: 'systems' },
+    await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '开始复习')!.click());
+    expect(view.start).toHaveBeenCalledWith(expect.objectContaining({
+      label: '#systems', budget: { kind: 'minutes', limit: 5 }, scope: { kind: 'tag', tag: 'systems' },
     }));
-    await act(() => { hub(true); });
-    expect(button('systems').disabled).toBe(true);
-    expect(button('开始复习')).toBeUndefined();
+    await act(() => { view.show({ vacationMode: true }); });
+    expect(topicCard('systems').textContent).toContain('假期中');
+    expect(topicCard('systems').querySelector('.recraft-topic-start')).toBeNull();
+  });
+
+  it('shows a tag as a chip on the note that holds all of its cards and keeps browsing when nothing is due', async () => {
+    const later = new Date(2027, 0, 1).toISOString();
+    const view = hub([
+      card('a', { links: ['Plan'], tags: ['systems'], fsrs: review({ due: later }) }),
+      card('b', { links: ['Plan'], tags: ['systems'], fsrs: review({ due: later }) }),
+    ]);
+    await act(() => { view.show(); });
+    expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
+    expect(topicCard('Plan').textContent).toContain('来源笔记');
+    expect(topicCard('Plan').querySelector('.recraft-tag')?.textContent).toBe('#systems');
+    expect(topicCard('Plan').querySelector('.recraft-topic-stat')?.textContent).toBe('0 张待复习共 2 张');
+    expect(topicCard('Plan').textContent).toContain('今天不用复习');
+    await act(() => [...topicCard('Plan').querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
+    expect(view.navigate).toHaveBeenCalledWith('browse', { topic: 'link:Plan', status: 'active' });
+  });
+
+  it('saves a topic in place instead of adding a duplicate card, then pauses and resumes it', async () => {
+    const cards = [card('a', { links: ['Plan'], tags: ['systems'] })];
+    const view = hub(cards);
+    await act(() => { view.show(); });
+    await act(() => topicCard('Plan').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
+    await act(() => { menuItem('保存为复习范围').click!(); });
+    const savedScopes = view.updateSettings.mock.calls[0]![0].savedScopes as SavedScope[];
+    expect(savedScopes).toEqual([expect.objectContaining({ name: '[[Plan]]', rule: { links: ['Plan'] }, paused: false })]);
+    await act(() => { view.show({ savedScopes }); });
+    const scoped = hub(cards, savedScopes);
+    await act(() => { scoped.show(); });
+    expect(root.querySelectorAll('.recraft-topic')).toHaveLength(1);
+    expect(topicCard('Plan').textContent).toContain('已保存');
+    await act(() => topicCard('Plan').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click());
+    expect(menuItem('保存为复习范围')).toBeUndefined();
+    expect(menuItem('删除范围').warning).toBe(true);
+    await act(() => { menuItem('暂停范围').click!(); });
+    expect(scoped.updateSettings).toHaveBeenCalledWith({ savedScopes: [expect.objectContaining({ paused: true })] });
+    await act(() => { scoped.show({ savedScopes: [{ ...savedScopes[0]!, paused: true }] }); });
+    expect(topicCard('Plan').textContent).toContain('已暂停');
+    expect(topicCard('Plan').querySelector('.recraft-topic-start')?.textContent).toBe('恢复复习');
+    await act(() => { topicCard('Plan').querySelector<HTMLButtonElement>('.recraft-topic-more')!.click(); });
+    await act(() => { menuItem('编辑').click!(); });
+    expect(scoped.editScope).toHaveBeenCalledWith(expect.objectContaining({ id: savedScopes[0]!.id, paused: true }));
+    await act(() => { menuItem('删除范围').click!(); });
+    expect(topicCard('Plan').textContent).toContain('确认删除');
   });
 
   it('removes a revealed card moved to waiting remotely until explicitly selected for early review', async () => {
@@ -377,6 +467,8 @@ describe('quick browsing', () => {
       render(<BrowseView {...props} cards={cards} host={{ ...props.host, openOriginal }} home={vi.fn()} />, root);
     });
     await act(async () => { await Promise.resolve(); });
+    await act(() => button('单卡').click());
+    await act(async () => { await Promise.resolve(); });
     await act(() => button('查看原文').click());
     expect(openOriginal).toHaveBeenCalledWith('First.md');
     expect(root.textContent).not.toContain('secret');
@@ -402,6 +494,8 @@ describe('quick browsing', () => {
         settings={{ ...props.settings, vacationMode: true }} home={vi.fn()} />, root);
     });
     await act(async () => { await Promise.resolve(); });
+    await act(() => button('单卡').click());
+    await act(async () => { await Promise.resolve(); });
     expect(root.textContent).toContain('1 / 3');
     expect(root.textContent).not.toContain('secret');
     await act(() => { key(' '); });
@@ -420,5 +514,103 @@ describe('quick browsing', () => {
     expect(previewReview).not.toHaveBeenCalled();
     expect(submitReview).not.toHaveBeenCalled();
     expect(updateCardStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('card gallery and list', () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const tiles = () => [...root.querySelectorAll('.recraft-tile')];
+
+  it('routes each dashboard total to its exact queue subset and keeps zero-count buckets accessible', async () => {
+    const { props, submitReview } = fixture();
+    const cards = [
+      card('Due', { fsrs: review({ due: '2020-01-01T00:00:00Z' }) }),
+      card('Later', { fsrs: review({ due: '2099-01-01T00:00:00Z' }) }),
+      card('New', { tags: ['systems'] }), card('Draft', { status: 'draft' }),
+    ];
+    await act(() => { render(<RecraftApp {...props} cards={cards} />, root); });
+    for (const [label, filter, count] of [['到期', 'due', 1], ['短期巩固', 'short', 0], ['新卡', 'new', 1]] as const) {
+      await act(() => button(label).click());
+      await flush();
+      expect(root.querySelector<HTMLSelectElement>('select[aria-label="卡片状态"]')?.value).toBe(filter);
+      expect(tiles()).toHaveLength(count);
+      await act(() => button('返回主页').click());
+    }
+    await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '浏览')!.click());
+    await flush();
+    expect(tiles()).toHaveLength(1);
+    expect(root.querySelector<HTMLSelectElement>('select[aria-label="浏览主题"]')?.value).toBe('tag:systems');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
+  it('switches from the wall to the list and a selected single card, keeping local reveals and position', async () => {
+    const { props, submitReview, readCardMarkdown } = fixture();
+    readCardMarkdown.mockImplementation(async (path?: string) => '# ' + path + '\n\n## 答案\nsecret');
+    const cards = [card('First'), card('Second'), card('Third')];
+    await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    await flush();
+    expect(tiles()).toHaveLength(3);
+    expect(root.textContent).not.toContain('secret');
+    await act(() => tiles()[1]!.querySelector<HTMLButtonElement>('.recraft-tile-flip')!.click());
+    await act(() => button('列表').click());
+    expect(root.querySelectorAll('.is-list .recraft-analysis')).toHaveLength(1);
+    const scroller = root.querySelector<HTMLElement>('.recraft-gallery-scroll')!;
+    scroller.scrollTop = 84;
+    await act(() => tiles()[1]!.querySelector<HTMLButtonElement>('.recraft-tile-open')!.click());
+    await flush();
+    expect(root.querySelector('.recraft-question')?.textContent).toBe('Second.md');
+    expect(root.querySelector('.recraft-review .recraft-analysis')).toBeNull();
+    await act(() => { key('Escape'); });
+    expect(scroller.scrollTop).toBe(84);
+    expect(root.querySelectorAll('.is-list .recraft-analysis')).toHaveLength(1);
+    await act(() => button('全部展开').click());
+    expect(root.querySelectorAll('.recraft-analysis')).toHaveLength(3);
+    await act(() => button('全部收起').click());
+    expect(root.textContent).not.toContain('secret');
+    expect(submitReview).not.toHaveBeenCalled();
+  });
+
+  it('filters question text, excluding answer-only hits, and clears filters', async () => {
+    const { props, readCardMarkdown } = fixture();
+    readCardMarkdown.mockImplementation(async (path?: string) => path === 'A.md'
+      ? '# Unique question\n\nAnswer' : '# Other\n\nunique answer');
+    await act(() => { render(<BrowseView {...props} cards={[card('A'), card('B')]} home={vi.fn()} />, root); });
+    await flush();
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    await act(() => {
+      input.value = 'unique';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 230)); });
+    await flush();
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0]?.textContent).toContain('Unique question');
+    await act(() => button('筛选').click());
+    await act(() => button('清除').click());
+    expect(tiles()).toHaveLength(2);
+  });
+
+  it('loads only the first batch of cards and avoids rereading when switching layouts', async () => {
+    const { props, readCardMarkdown } = fixture();
+    const cards = Array.from({ length: 54 }, (_, i) => card('Card' + i));
+    await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    await flush();
+    expect(readCardMarkdown).toHaveBeenCalledTimes(20);
+    await act(() => button('列表').click());
+    expect(readCardMarkdown).toHaveBeenCalledTimes(20);
+    await act(() => button('加载更多').click());
+    await flush();
+    expect(readCardMarkdown).toHaveBeenCalledTimes(40);
+  });
+
+  it('orders names naturally, supports both date directions and keeps unscheduled cards last', () => {
+    const a = card('A10', { createdAt: 1, modifiedAt: 12, fsrs: review({ due: '2027-03-02' }) });
+    const b = card('A2', { createdAt: 2, modifiedAt: 9, fsrs: review({ due: '2027-02-02' }) });
+    const c = card('A1');
+    expect(orderCards([a, b], 'name', false)).toEqual([b, a]);
+    expect(orderCards([a, b], 'created', true)).toEqual([b, a]);
+    expect(orderCards([a, b], 'modified', true)).toEqual([a, b]);
+    expect(orderCards([c, a, b], 'due', false)).toEqual([b, a, c]);
+    expect(orderCards([c, b, a], 'due', true)).toEqual([a, b, c]);
   });
 });

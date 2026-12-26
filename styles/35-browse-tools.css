@@ -1,0 +1,86 @@
+.recraft-search {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+}
+
+.recraft-browser .recraft-search input[type="search"],
+.recraft-browser .recraft-filters-browse button.recraft-outline,
+.recraft-browser button.recraft-original {
+  height: var(--rc-control-height, 36px);
+  min-height: var(--rc-control-height, 36px);
+  border-radius: 8px;
+  padding-block: 0;
+  font: 500 var(--rc-small)/1.4 var(--rc-font);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.recraft-browser .recraft-search input[type="search"] {
+  background: var(--rc-soft);
+  color: var(--rc-text);
+  border: 1px solid transparent;
+  padding-inline: 34px 10px;
+  width: clamp(185px, 19cqi, 275px);
+}
+
+.recraft-search > .recraft-icon,
+.recraft-sort > .recraft-icon:first-child {
+  position: absolute;
+  color: var(--rc-muted);
+  pointer-events: none;
+  inset-inline-start: 11px;
+  inset-inline-end: auto;
+}
+
+.recraft-browser .recraft-select.recraft-sort select { padding-left: 32px; }
+.recraft-browser .recraft-filters-browse .recraft-direction { padding-inline: 7px; }
+.recraft-browser .recraft-filter-toggle[aria-expanded="true"] {
+  color: var(--rc-sage);
+  border-color: transparent;
+  background: var(--rc-tint);
+}
+.recraft-browser .recraft-filter-panel {
+  width: 100%;
+  justify-content: end;
+  padding: 10px;
+  background: var(--rc-soft);
+  border-radius: 10px;
+}
+.recraft-filter-panel .recraft-select { flex: 1; }
+.recraft-browser .recraft-filter-panel .recraft-select select { max-width: none; width: 100%; }
+.recraft-browser .recraft-filter-panel button.recraft-clear { flex: none; white-space: nowrap; }
+.recraft-browser .recraft-browse-head { --rc-control-height: 36px; }
+.is-mobile .recraft-browser .recraft-browse-head { --rc-control-height: 44px; }
+
+@container recraft (max-width: 1120px) {
+  .recraft-browse-head { --rc-control-height: 40px; }
+  .recraft-browser .recraft-browse-head { padding-block: 12px; gap: 8px; }
+  .recraft-browser .recraft-filters-browse { order: 2; width: 100%; }
+  .recraft-browser .recraft-filter-panel { order: 3; }
+  .recraft-browser .recraft-search { flex: 1; }
+  .recraft-browser .recraft-search input[type="search"] { width: 100%; min-width: 0; }
+  .recraft-browser .recraft-sort { flex: none; }
+  .recraft-browser button.recraft-original { margin-left: auto; }
+}
+
+@container recraft (max-width: 640px) {
+  .recraft-browser .recraft-browse-head { --rc-control-height: 40px; }
+  .recraft-browser .recraft-filters-browse { gap: 5px; }
+  .recraft-browser .recraft-filters-browse button.recraft-filter-toggle,
+  .recraft-browser .recraft-filters-browse button.recraft-direction { padding-inline: 6px; }
+  .recraft-filter-toggle .recraft-icon, .recraft-sort .recraft-icon:first-child { display: none; }
+  .recraft-browser .recraft-select.recraft-sort select { padding-left: 7px; }
+  .recraft-browser .recraft-filter-panel { padding: 6px; flex-wrap: wrap; }
+  .recraft-browser .recraft-filter-panel .recraft-select { flex-basis: 42%; }
+  .recraft-browser .recraft-filter-panel button.recraft-clear { flex: 1 1 42%; min-height: 38px; }
+  .recraft-browser .recraft-search input[type="search"] { padding-inline: 27px 4px; }
+  .recraft-search > .recraft-icon { inset-inline-start: 7px; }
+  .recraft-browser button.recraft-original { font-size: var(--font-ui-smaller); padding-inline: 4px; }
+  .recraft-browser button.recraft-original .recraft-icon { display: none; }
+}
+
+@container recraft (max-width: 360px) {
+  .recraft-browser .recraft-layout button { padding-inline: 6px; }
+}

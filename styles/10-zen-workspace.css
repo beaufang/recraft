@@ -105,8 +105,7 @@
 
 .recraft-caption,
 .recraft-muted,
-.recraft-pill,
-.recraft-topic-info {
+.recraft-pill {
   font-size: var(--rc-small);
   color: var(--rc-muted);
 }
@@ -189,18 +188,19 @@
 
 .recraft-counts {
   display: flex;
-  gap: 14px;
-  color: var(--rc-muted);
+  flex-wrap: wrap;
+  margin-left: -9px;
+  gap: 5px;
+}
+
+.recraft-launch .recraft-counts button {
+  padding: 5px 8px;
   font-size: var(--rc-body);
+  gap: 6px;
 }
 
-.recraft-counts span + span::before {
-  content: "";
-  border-inline-start: 1px solid var(--rc-border);
-  margin-inline-end: 14px;
-}
-
-.recraft-counts b { margin-inline-start: 3px; color: var(--rc-text); font-weight: 600; }
+.recraft-counts .recraft-icon { --icon-size: 13px; }
+.recraft-counts b { color: var(--rc-text); font-weight: 600; }
 .recraft-start { margin-top: 24px; gap: 16px; }
 .recraft-start button.mod-cta { min-width: 148px; min-height: 44px; font-size: var(--rc-body); gap: 21px; }
 
@@ -222,14 +222,34 @@
 }
 
 .recraft-section-title { margin-bottom: 12px; }
-.recraft-section-title input[type="search"] { max-width: 145px; }
+/* The topic search shares the browser search's shape: one kind of field, one look. */
+.recraft-topic-tools { gap: 8px; }
+.recraft-topic-tools .recraft-search input[type="search"] {
+  width: 148px;
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 30px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--rc-soft);
+  color: var(--rc-text);
+  font: 500 var(--rc-small)/1.4 var(--rc-font);
+  box-shadow: none;
+}
+
+.recraft-topic-tools .recraft-search > .recraft-icon {
+  position: absolute;
+  inset-inline-start: 9px;
+  color: var(--rc-muted);
+  pointer-events: none;
+}
 .recraft-filters { margin-bottom: 14px; }
 
 .recraft-topics,
 .recraft-inboxes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px 14px;
 }
 
 .recraft-inboxes {
@@ -247,8 +267,87 @@
   overflow: hidden;
 }
 
-.recraft-topic { display: flex; flex-direction: column; }
-.recraft-root button.recraft-topic-open,
+/* Every topic card keeps the same four rows so neighbours line up:
+   name, what groups the cards, counts, then actions. */
+.recraft-topic {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  gap: 0 8px;
+  padding: 18px 16px 8px;
+}
+
+.recraft-topic.is-saved { border-color: color-mix(in srgb, var(--rc-sage) 38%, var(--rc-border)); }
+
+/* Only a focused scope earns a marker; normal priority stays quiet. */
+.recraft-topic.is-priority::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--rc-sage);
+}
+
+.recraft-topic-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--rc-text);
+  font-size: var(--rc-body);
+}
+
+.recraft-topic-head .recraft-icon { color: var(--rc-sage); --icon-size: 17px; }
+.recraft-topic-head strong { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recraft-topic-head .recraft-pill { margin-left: auto; }
+.recraft-topic-head .recraft-pill.is-paused {
+  color: var(--color-orange);
+  background: color-mix(in srgb, var(--color-orange) 12%, var(--rc-bg));
+}
+
+.recraft-topic-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 20px;
+  margin-top: 4px;
+  color: var(--rc-muted);
+  font-size: var(--rc-small);
+  white-space: nowrap;
+}
+
+.recraft-tag {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--rc-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recraft-topic-stat {
+  display: flex;
+  align-items: baseline;
+  margin: 16px 0 0;
+  color: var(--rc-muted);
+  font-size: var(--rc-small);
+}
+
+.recraft-topic-stat b { margin-right: 4px; color: var(--rc-text); font-size: 17px; font-weight: 600; }
+.recraft-topic-stat span { margin-left: auto; padding-left: 8px; }
+.recraft-topic.is-paused :is(.recraft-topic-head, .recraft-topic-sub, .recraft-topic-stat) { opacity: 0.6; }
+
+.recraft-topic-foot { display: flex; align-items: center; align-self: end; margin-top: 8px; }
+.recraft-topic-foot button { min-height: 30px; padding-block: 4px; }
+.recraft-root .recraft-topic-start { margin-right: auto; color: var(--rc-text); font-weight: 600; gap: 5px; }
+.recraft-topic-start .recraft-icon { --icon-size: 14px; color: var(--rc-muted); }
+.recraft-topic-quiet { flex: 1; color: var(--rc-muted); font-size: var(--rc-small); }
+.recraft-topic-foot.is-confirming { flex-wrap: wrap; row-gap: 4px; }
+.recraft-topic-confirm { flex: 1 0 100%; min-width: 0; color: var(--rc-text); font-size: var(--rc-small); }
+/* Negative inline margins line the text actions up with the card's own padding. */
+.recraft-root .recraft-topic-start, .recraft-topic-quiet { margin-left: -8px; }
+.recraft-root .recraft-topic-link { color: var(--rc-muted); }
+.recraft-root button.recraft-topic-more { padding: 7px; margin-right: -8px; }
+
 .recraft-root button.recraft-inbox {
   flex-direction: column;
   align-items: stretch;
@@ -258,19 +357,6 @@
   gap: 13px;
 }
 
-.recraft-topic button.recraft-topic-open {
-  flex: 1;
-  padding-right: 42px;
-  border-radius: 0;
-  opacity: 1;
-}
-
-.recraft-topic button.recraft-topic-open:disabled { color: var(--rc-muted); }
-.recraft-topic button.recraft-topic-open:focus-visible { outline-offset: -3px; }
-.recraft-root button.recraft-topic-open:is(:hover, :focus-visible):enabled,
-.recraft-root button.recraft-inbox:is(:hover, :focus-visible):enabled { background: var(--rc-soft); }
-
-.recraft-topic-name,
 .recraft-inbox .recraft-row {
   display: flex;
   align-items: center;
@@ -278,12 +364,8 @@
   font-size: var(--rc-body);
 }
 
-.recraft-topic-name .recraft-icon,
 .recraft-inbox .recraft-icon:first-child { color: var(--rc-sage); --icon-size: 18px; }
-.recraft-topic-name strong, .recraft-inbox strong { font-weight: 600; }
-.recraft-topic-info { font-weight: 400; }
-.recraft-topic button.recraft-bookmark { position: absolute; right: 6px; top: 13px; padding: 7px; }
-.recraft-manage { border-top: 1px solid var(--rc-border); padding: 3px 8px; }
+.recraft-inbox strong { font-weight: 600; }
 .recraft-inbox .recraft-icon:last-child { margin-left: auto; color: var(--rc-muted); }
 .recraft-inbox-text { font-weight: 400; color: var(--rc-muted); }
 .recraft-root button.recraft-inbox { border: none; background: var(--rc-soft); }
@@ -347,10 +429,16 @@
     min-height: 40px;
     white-space: nowrap;
   }
-  .recraft-counts { gap: 9px; font-size: var(--rc-small); }
-  .recraft-counts span + span::before { margin-inline-end: 9px; }
+  .recraft-counts { gap: 0; margin-left: -5px; }
+  .recraft-launch .recraft-counts button { gap: 3px; font-size: var(--rc-small); padding-inline: 4px; min-height: 40px; }
+  .recraft-counts .recraft-icon { --icon-size: 11px; }
   .recraft-topics, .recraft-inboxes { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .recraft-topic button.recraft-topic-open { padding-block: 16px; gap: 6px; }
+  .recraft-topic-tools { flex: 1 1 100%; }
+  .recraft-topic-tools .recraft-search { flex: 1; }
+  .recraft-topic-tools .recraft-search input[type="search"] { width: 100%; min-width: 0; }
+  .recraft-topic { padding: 16px 10px 8px 16px; }
+  .recraft-topic-foot button { min-height: 44px; }
+  .recraft-root button.recraft-topic-more { min-width: 44px; padding: 12px; margin-right: -8px; }
   .recraft-inboxes { padding-top: 18px; }
   .recraft-triage .recraft-actions > .recraft-row:not(form) { display: grid; grid-template-columns: 1fr 1fr; }
 }

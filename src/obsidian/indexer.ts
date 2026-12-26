@@ -203,9 +203,12 @@ export function buildCardRecordFromFrontmatter(
     outgoing = extractOutgoingLinks(cache ? { ...cache, frontmatter } : { frontmatter });
   }
 
+  const created = typeof frontmatter?.created === 'string' ? Date.parse(frontmatter.created) : NaN;
   return {
     path: file.path,
     title: file.basename,
+    createdAt: Number.isFinite(created) ? created : file.stat?.ctime,
+    modifiedAt: file.stat?.mtime,
     status: parsed.status,
     fsrs: parsed.fsrs,
     fsrsError: parsed.fsrsError,

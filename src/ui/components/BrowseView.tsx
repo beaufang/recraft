@@ -1,17 +1,24 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { matchesAdHocScope, type AdHocScope, type CardRecord } from '../../core';
-import type { WorkspaceProps } from '../host';
+import type { AdHocScope, CardRecord } from '../../core';
+import type { BrowseFilter, WorkspaceProps } from '../host';
 import { useShortcuts } from '../useShortcuts';
-import { markdownProps, Sections, useCardContent } from './CardContent';
+import { markdownProps, useCardContent } from './CardContent';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
+import { CardAnswer, CardGallery, statuses } from './CardGallery';
+import { buckets, sortNames, useBrowseCards, type SortField } from './useBrowseCards';
 
-const statuses = { active: '复习中', draft: '草稿', paused: '已暂停', rewrite: '待修订', graduated: '已毕业' };
-
-export function BrowseView(props: WorkspaceProps & { home: () => void }) {
-  const { cards, settings, home } = props;
-  const [status, setStatus] = useState('');
-  const [topic, setTopic] = useState('');
+export function BrowseView(props: WorkspaceProps & { home: () => void; initialFilter?: BrowseFilter }) {
+  const { cards, settings, home, initialFilter } = props;
+  const [status, setStatus] = useState<string>(initialFilter?.status ?? '');
+  const [topic, setTopic] = useState(initialFilter?.topic ?? '');
+  const [layout, setLayout] = useState<'cards' | 'list'>('cards');
+  const [single, setSingle] = useState(false);
+  const [filtering, setFiltering] = useState(!!initialFilter);
+  const [folder, setFolder] = useState('');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortField>('created');
+  const [descending, setDescending] = useState(true);
   const [path, setPath] = useState('');
   const topics = useMemo(() => {
     const result = new Map<string, { label: string; scope: AdHocScope }>();
@@ -27,9 +34,25 @@ export function BrowseView(props: WorkspaceProps & { home: () => void }) {
     return result;
   }, [cards, settings.savedScopes]);
   const scope = topics.get(topic)?.scope;
-  const list = useMemo(() => cards.filter(card => (!status || card.status === status)
-    && (!scope || matchesAdHocScope(card, scope, settings.savedScopes)))
-    .sort((a, b) => a.path.localeCompare(b.path, 'zh-CN')), [cards, scope, status, settings.savedScopes]);
+  const folders = useMemo(() => {
+    const paths = new Set<string>();
+    for (const card of cards) {
+      if (!card.path.includes('/')) paths.add('/');
+      for (let i = card.path.indexOf('/'); i >= 0; i = card.path.indexOf('/', i + 1)) {
+        paths.add(card.path.slice(0, i + 1));
+      }
+    }
+    return [...paths].sort();
+  }, [cards]);
+  const { list, searching } = useBrowseCards(props, { scope, status, folder, query, sort, descending });
+  const count = [scope, status, folder].filter(Boolean).length;
+  function clearFilters() {
+    setStatus('');
+    setTopic('');
+    setFolder('');
+    setQuery('');
+    setPath('');
+  }
   const index = Math.max(0, list.findIndex(card => card.path === path));
   const current = list[index];
   function openOriginal() {
@@ -41,10 +64,46 @@ export function BrowseView(props: WorkspaceProps & { home: () => void }) {
   }
   return <main class="recraft-session recraft-browser">
     <header class="recraft-row recraft-browse-head">
-      <button onClick={home} aria-label="返回主页"><Icon name="arrow-left" />返回主页</button>
-      <div class="recraft-caption"><Icon name="book-open" />快速浏览</div>
-      <span class="recraft-pill">不评分 · 不改进度</span>
+      <button onClick={single && current ? () => setSingle(false) : home}>
+        <Icon name="arrow-left" />{single && current ? '返回' : '返回主页'}
+      </button>
+      <div class="recraft-layout" role="group" aria-label="浏览方式">
+        {([['cards', '卡片', 'layout-grid'], ['list', '列表', 'list'], ['single', '单卡', 'square']] as const)
+          .map(([id, label, icon]) => <button key={id} aria-pressed={single ? id === 'single' : id === layout}
+            disabled={id === 'single' && !current} onClick={() => {
+              if (id !== 'single') setLayout(id);
+              setSingle(id === 'single');
+            }}><Icon name={icon} />{label}</button>)}
+      </div>
       <div class="recraft-row recraft-filters-browse">
+        <label class="recraft-search">
+          <Icon name="search" />
+          <input type="search" aria-label="搜索问题、文件名或标签" placeholder="搜索问题、文件名或标签"
+            value={query} onInput={event => { setQuery(event.currentTarget.value); setPath(''); }} />
+        </label>
+        <button class="recraft-outline recraft-filter-toggle" aria-expanded={filtering}
+          onClick={() => setFiltering(!filtering)}><Icon name="sliders-horizontal" />筛选{count > 0 && ' ' + count}</button>
+        <div class="recraft-select recraft-sort">
+          <Icon name="arrow-up-down" />
+          <select aria-label="排序依据" value={sort} onChange={event => {
+            const value = event.currentTarget.value as SortField;
+            setSort(value);
+            setDescending(value === 'created' || value === 'modified');
+          }}>
+            {Object.entries(sortNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <Icon name="chevron-down" />
+        </div>
+        <button class="recraft-outline recraft-direction" aria-label={descending ? '降序，切换为升序' : '升序，切换为降序'}
+          onClick={() => setDescending(!descending)}>
+          <Icon name={descending ? 'arrow-down' : 'arrow-up'} />
+        </button>
+      </div>
+      {single && current && <button class="recraft-outline recraft-original" aria-keyshortcuts="O"
+        onClick={openOriginal}>
+        <Icon name="file-text" />查看原文<kbd>O</kbd>
+      </button>}
+      {filtering && <div class="recraft-row recraft-filters-browse recraft-filter-panel">
         <div class="recraft-select">
           <select aria-label="浏览主题" value={scope ? topic : ''} onChange={e => {
             setTopic(e.currentTarget.value); setPath('');
@@ -59,30 +118,37 @@ export function BrowseView(props: WorkspaceProps & { home: () => void }) {
             setStatus(e.currentTarget.value); setPath('');
           }}>
             <option value="">全部状态</option>
+            {Object.entries(buckets).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             {Object.entries(statuses).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
           <Icon name="chevron-down" />
         </div>
-        <button class="recraft-outline recraft-original" aria-keyshortcuts="O" disabled={!current}
-          onClick={openOriginal}>
-          <Icon name="file-text" />查看原文<kbd>O</kbd>
-        </button>
-      </div>
+        <div class="recraft-select">
+          <select aria-label="所在目录" value={folder} onChange={event => {
+            setFolder(event.currentTarget.value); setPath('');
+          }}>
+            <option value="">全部目录</option>
+            {folders.map(value => <option key={value} value={value}>{value === '/' ? '根目录' : value}</option>)}
+          </select>
+          <Icon name="chevron-down" />
+        </div>
+        <button class="recraft-clear" disabled={!count && !query} onClick={clearFilters}>清除</button>
+      </div>}
     </header>
-    {current ? <BrowseCard key={JSON.stringify([current.path, topic, status])} {...props}
-      card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} />
+    {current && <CardGallery {...props} key={JSON.stringify([topic, status, folder, query])} list={list}
+      hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />}
+    {current ? single && <BrowseCard key={JSON.stringify([current.path, topic, status, folder, query])} {...props}
+      card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} back={() => setSingle(false)} />
       : <section class="recraft-empty">
-        <h2>{cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
-        {cards.length > 0 && <button class="mod-cta" onClick={() => {
-          setStatus(''); setTopic(''); setPath('');
-        }}>查看全部卡片</button>}
+        <h2>{searching ? '正在搜索…' : cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
+        {cards.length > 0 && <button class="mod-cta" onClick={clearFilters}>查看全部卡片</button>}
         <button onClick={home}>返回主页</button>
       </section>}
   </main>;
 }
 
 function BrowseCard(props: WorkspaceProps & {
-  card: CardRecord; index: number; count: number; move: (step: number) => void; openOriginal: () => void;
+  card: CardRecord; index: number; count: number; move: (step: number) => void; openOriginal: () => void; back: () => void;
 }) {
   const { card, index, count, move } = props;
   const parsed = useCardContent(props, card);
@@ -93,6 +159,7 @@ function BrowseCard(props: WorkspaceProps & {
   useShortcuts(props, key => {
     if (key === 'arrowleft') move(-1);
     else if (key === 'arrowright') move(1);
+    else if (key === 'escape') props.back();
     else if (key === 'o') props.openOriginal();
     else if (key === 'a' && parsed) setRevealed(true);
     else if ((key === ' ' || key === 'enter') && parsed) flip();
@@ -122,12 +189,7 @@ function BrowseCard(props: WorkspaceProps & {
         </div>
         {parsed ? <>
           <MarkdownBlock {...block} markdown={parsed.question} className="recraft-question" />
-          {revealed && <section class="recraft-analysis">
-            {parsed.keyPoints.length > 0 && <MarkdownBlock {...block}
-              markdown={parsed.keyPoints.map(point => '- ' + point).join('\n')} />}
-            <Sections app={props.app} host={props.host} path={card.path} items={parsed.sections} />
-            {!parsed.sections.length && !parsed.keyPoints.length && <p class="recraft-muted">这张卡还没有答案。</p>}
-          </section>}
+          {revealed && <CardAnswer parsed={parsed} path={card.path} host={props.host} app={props.app} />}
         </> : <p>{parsed === null ? '无法读取卡片，请切换到下一张。' : '正在读取…'}</p>}
       </article>
     </div>

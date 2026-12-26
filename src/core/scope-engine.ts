@@ -1,6 +1,6 @@
 import { isCardDue } from './fsrs-scheduler';
 import type {
-  AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicSummary,
+  AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicOrigin, TopicSummary,
 } from './types';
 
 function linkTarget(raw: string): string {
@@ -115,8 +115,38 @@ export function resolveCardPolicy(
   };
 }
 
-function emptyCounts() {
-  return { activeCount: 0, dueCount: 0, newCount: 0 };
+interface Tally {
+  activeCount: number;
+  dueCount: number;
+  newCount: number;
+  /** Paths of the active cards counted into this topic. */
+  members: Set<string>;
+}
+
+type Discovered = Tally & { kind: 'link' | 'tag'; id: string; label?: string };
+
+function tally(): Tally {
+  return { activeCount: 0, dueCount: 0, newCount: 0, members: new Set() };
+}
+
+/** A saved scope built on exactly one tag or note stands in for that topic instead of duplicating it. */
+function mirroredTopic(rule: ScopeRule): { origin: TopicOrigin; key: string } | undefined {
+  const present = (['links', 'tags', 'pathPrefixes'] as const).filter(key => rule[key]?.length);
+  if (Object.keys(rule.properties ?? {}).length || present.length !== 1) return undefined;
+  const key = present[0]!;
+  const values = rule[key]!;
+  if (values.length !== 1) return undefined;
+  if (key === 'tags') return { origin: 'tag', key: 'tag:' + tagName(values[0]!).toLowerCase() };
+  return key === 'links' ? { origin: 'link', key: 'link:' + linkTarget(values[0]!).toLowerCase() } : undefined;
+}
+
+function contains(superset: ReadonlySet<string>, subset: ReadonlySet<string>): boolean {
+  for (const path of subset) if (!superset.has(path)) return false;
+  return true;
+}
+
+function withoutMembers<T extends { members: Set<string> }>({ members: _members, ...rest }: T) {
+  return rest;
 }
 
 /** Counts describe the active inventory even when a topic or the whole vault is paused. */
@@ -125,21 +155,24 @@ export function summarizeTopics(
   settings: RecraftSettings,
   now: Date,
 ): TopicSummary[] {
-  const saved = settings.savedScopes.map(scope => ({
-    kind: 'saved' as const, id: scope.id, label: scope.name, paused: scope.paused,
-    priority: scope.priority, desiredRetention: hasFilters(scope.rule) ? scope.desiredRetention : undefined, ...emptyCounts(),
-  }));
+  const saved = settings.savedScopes.map(scope => {
+    const mirror = mirroredTopic(scope.rule);
+    return {
+      kind: 'saved' as const, id: scope.id, label: scope.name, origin: mirror?.origin ?? 'custom' as const,
+      mirrorKey: mirror?.key, paused: scope.paused, priority: scope.priority,
+      desiredRetention: hasFilters(scope.rule) ? scope.desiredRetention : undefined, ...tally(),
+    };
+  });
   // Keep counts for implicit ancestors/basenames, but only display observed topics.
-  const discovered = new Map<string, ReturnType<typeof emptyCounts> & {
-    kind: 'link' | 'tag'; id: string; label?: string;
-  }>();
+  const discovered = new Map<string, Discovered>();
 
   for (const card of cards) {
     if (card.fsrsError || card.status !== 'active') continue;
     const isNew = !card.fsrs || card.fsrs.state === 'new';
     const due = !isNew && isCardDue(card.fsrs, now, settings.dayRolloverHour);
-    function count(topic: ReturnType<typeof emptyCounts>): void {
+    function count(topic: Tally): void {
       topic.activeCount++;
+      topic.members.add(card.path);
       if (isNew) topic.newCount++;
       if (due) topic.dueCount++;
     }
@@ -155,7 +188,7 @@ export function summarizeTopics(
       const key = kind + ':' + id;
       let topic = discovered.get(key);
       if (!topic) {
-        topic = { kind, id, ...emptyCounts() };
+        topic = { kind, id, ...tally() };
         discovered.set(key, topic);
       }
       if (observed) topic.label ??= value;
@@ -175,10 +208,38 @@ export function summarizeTopics(
       }
     }
   }
-  const topics: TopicSummary[] = [...saved];
+
+  const notes: Discovered[] = [];
+  const tags: Discovered[] = [];
+  // Tag labels shown as chips on the note topic that already holds all of their cards.
+  const merged = new Map<string, string[]>();
   for (const topic of discovered.values()) {
-    if (topic.label) topics.push({ ...topic, label: topic.label, priority: 'normal', paused: false });
+    if (!topic.label) continue;
+    // A saved scope already represents this tag or note.
+    if (saved.some(scope => scope.mirrorKey === topic.kind + ':' + topic.id)) continue;
+    if (topic.kind === 'link') {
+      notes.push(topic);
+      continue;
+    }
+    // Every card carrying this tag also links to one note, so the tag adds nothing on its own.
+    const host = [...notes, ...saved.filter(scope => scope.origin === 'link')]
+      .filter(note => contains(note.members, topic.members))
+      .sort((a, b) => a.members.size - b.members.size)[0];
+    if (host) merged.set(host.id, [...(merged.get(host.id) ?? []), topic.label]);
+    else tags.push(topic);
   }
+  const chips = (id: string) => (merged.has(id) ? { mergedTags: merged.get(id) } : {});
+  const topics: TopicSummary[] = [
+    ...saved.map(({ mirrorKey: _mirrorKey, members: _members, ...scope }) => ({ ...scope, ...chips(scope.id) })),
+    ...notes.map(note => ({
+      ...withoutMembers(note), label: note.label!, kind: 'link' as const, origin: 'link' as const,
+      priority: 'normal' as const, paused: false, ...chips(note.id),
+    })),
+    ...tags.map(tag => ({
+      ...withoutMembers(tag), label: tag.label!, kind: 'tag' as const, origin: 'tag' as const,
+      priority: 'normal' as const, paused: false,
+    })),
+  ];
   return topics.sort((a, b) => b.dueCount - a.dueCount || b.activeCount - a.activeCount
     || a.label.localeCompare(b.label));
 }

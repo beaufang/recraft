@@ -3,11 +3,20 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { buildReviewQueue, isBudgetReached, type CardRecord, type FsrsCardState, type ReviewOutcome } from '../../core';
 import type { SessionOptions, WorkspaceProps } from '../host';
 import { extendBudget, sessionPool, sessionProgress } from '../session';
+import { useShortcuts } from '../useShortcuts';
+import { Icon } from './Icon';
 import { ReviewCard } from './ReviewCard';
 
 interface Props extends WorkspaceProps {
   options: SessionOptions;
   home: () => void;
+}
+
+/** Why the leech prompt is up: the lapse count crossed a reminder, or the card was forgotten twice this session. */
+interface LeechPrompt {
+  readonly card: CardRecord;
+  readonly lapses: number;
+  readonly reason: 'lapses' | 'session';
 }
 
 export function ReviewSessionView(props: Props) {
@@ -21,7 +30,7 @@ export function ReviewSessionView(props: Props) {
   const [done, setDone] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [ended, setEnded] = useState(false);
-  const [leech, setLeech] = useState<CardRecord>();
+  const [leech, setLeech] = useState<LeechPrompt>();
   const [manualEarlyPath, setManualEarlyPath] = useState<string | null>(null);
   const [current, setCurrent] = useState<CardRecord>();
   const [busy, setBusy] = useState(false);
@@ -71,7 +80,8 @@ export function ReviewSessionView(props: Props) {
       reviewed.set(previous.path, result.nextState);
       const misses = (again.get(previous.path) ?? 0) + Number(result.grade === 1);
       again.set(previous.path, misses);
-      if (result.isLeech || (result.grade === 1 && misses === 2)) setLeech(previous);
+      if (result.isLeech) setLeech({ card: previous, lapses: result.nextState.lapses, reason: 'lapses' });
+      else if (result.grade === 1 && misses === 2) setLeech({ card: previous, lapses: result.nextState.lapses, reason: 'session' });
     }
     setWritingPath(undefined);
     setManualEarlyPath(null);
@@ -81,6 +91,23 @@ export function ReviewSessionView(props: Props) {
     setNow(updated);
     setQueueTime(updated);
   }
+
+  function moveToRewrite() {
+    if (!leech || busy) return;
+    setBusy(true);
+    void host.updateCardStatus(leech.card.path, 'rewrite', undefined, { status: leech.card.status }).then(ok => {
+      setBusy(false);
+      if (ok) setLeech(undefined);
+    }, () => setBusy(false));
+  }
+
+  // The prompt owns the keys while it is up: R moves the card, Enter or Space keeps reviewing.
+  useShortcuts(props, key => {
+    if (!leech || busy) return false;
+    if (key === 'r') { moveToRewrite(); return true; }
+    if (key === 'enter' || key === ' ') { setLeech(undefined); return true; }
+    return false;
+  });
 
   return <main class="recraft-session">
     <progress aria-label="会期进度" class="recraft-progress" max={1} value={complete ? 1 : progress} />
@@ -118,16 +145,14 @@ export function ReviewSessionView(props: Props) {
             }}>继续下一张</button>
           </div>
         </> : leech ? <>
-          <h2>这张卡可能需要换个问法</h2>
-          <p>{leech.title}</p>
+          <h2>{leech.reason === 'lapses' ? `这张卡已经忘了 ${leech.lapses} 次` : '这张卡本轮又忘了两次'}</h2>
+          <p>{leech.card.title}</p>
+          <p class="recraft-muted">通常是因为问题太宽或答案太长，换个问法往往比硬背有效。</p>
           <div class="recraft-row">
-            <button disabled={busy} onClick={() => {
-              setBusy(true);
-              void host.updateCardStatus(leech.path, 'rewrite', undefined, { status: leech.status }).then(ok => {
-                if (ok) setLeech(undefined);
-              }).finally(() => setBusy(false));
-            }}>转入待修订</button>
-            <button class="mod-cta" disabled={busy} onClick={() => setLeech(undefined)}>继续复习</button>
+            <button class="recraft-outline" disabled={busy} aria-keyshortcuts="R" onClick={moveToRewrite}>
+              <Icon name="pencil-line" />转入待修订<kbd>R</kbd>
+            </button>
+            <button disabled={busy} aria-keyshortcuts="Enter Space" onClick={() => setLeech(undefined)}>继续复习</button>
           </div>
         </> : complete ? <>
           <h2>{settings.vacationMode ? '假期中，复习已暂停' : reached ? '已达成本轮目标' : '本轮已结束'}</h2>
@@ -139,7 +164,7 @@ export function ReviewSessionView(props: Props) {
             setQueueTime(updated);
             setEnded(false);
           }}>再来 5 张</button>}
-          <button onClick={home}>返回工作台</button>
+          <button onClick={home}>返回</button>
         </> : pending && <>
           <h2>还有 {pool.waiting.length} 张稍后巩固</h2>
           <p>下一张将在 {new Date(pending.fsrs!.due).toLocaleTimeString()} 到期。</p>

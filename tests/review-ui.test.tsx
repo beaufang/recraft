@@ -3,7 +3,7 @@ import type { App, TFile } from 'obsidian';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type RecraftSettings, type SavedScope } from '../src/core';
+import { applyReview, DEFAULT_SETTINGS, previewReview, type CardRecord, type RecraftSettings, type ReviewOutcome, type SavedScope } from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
 import { App as RecraftApp } from '../src/ui/App';
 import { orderCards } from '../src/ui/components/useBrowseCards';
@@ -114,6 +114,7 @@ function fixture() {
   const openInternalLink = vi.fn();
   const host = {
     getViewLeaf: () => leaf, getCardRevision: () => 0, readCardMarkdown, submitReview, openCardForEdit, openInternalLink, resolveContextLinks: () => [],
+    updateCardStatus: vi.fn(async () => true),
   } as unknown as RecraftViewHost;
   const updateSettings = vi.fn(async (_patch: Partial<RecraftSettings>) => true);
   (host as unknown as { updateSettings: typeof updateSettings }).updateSettings = updateSettings;
@@ -129,7 +130,8 @@ function fixture() {
     await act(async () => { await Promise.resolve(); });
   }
   const remote = (time: Date) => commitCardReview(app, file, null, () => applyReview(null, file.path, 3, time));
-  return { fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown, updateSettings };
+  const updateCardStatus = host.updateCardStatus as unknown as ReturnType<typeof vi.fn>;
+  return { fm, props, session, remote, submitReview, openCardForEdit, openInternalLink, readCardMarkdown, updateSettings, updateCardStatus };
 }
 
 describe('live review workspace', () => {
@@ -150,6 +152,42 @@ describe('live review workspace', () => {
     expect(root.textContent).not.toContain('secret');
     expect(submitReview).not.toHaveBeenCalled();
     expect(fm).toEqual({ sr_status: 'active' });
+  });
+
+  it('explains a leech with its lapse count, moves it to rewrite on R and continues on Enter', async () => {
+    const { props, submitReview, updateCardStatus } = fixture();
+    const cards = [card('First'), card('Second', { path: 'Second.md' })];
+    await act(() => {
+      render(<ReviewSessionView {...props} cards={cards} home={vi.fn()}
+        options={{ scope: { kind: 'all' }, label: 'Test', budget: { kind: 'unlimited' } }} />, root);
+    });
+    const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await flush();
+    const forgotten = applyReview(null, 'First.md', 1, new Date()).nextState;
+    const outcome: ReviewOutcome = { grade: 1, elapsedDays: 0, scheduledDays: 0, interval: { amount: 10, unit: 'minute' }, isLeech: true,
+      nextState: forgotten };
+    await act(() => button('揭晓答案').click());
+    await flush();
+    submitReview.mockResolvedValueOnce({ ...outcome, nextState: { ...forgotten, lapses: 4 } });
+    await act(() => button('忘了').click());
+    await flush();
+    expect(root.textContent).toContain('这张卡已经忘了 4 次');
+    expect(root.textContent).toContain('换个问法');
+    await act(() => { key('r'); });
+    await flush();
+    expect(updateCardStatus).toHaveBeenCalledWith(cards[0]!.path, 'rewrite', undefined, { status: 'active' });
+    expect(root.textContent).not.toContain('这张卡已经忘了');
+    // The next card renders first; its content arrives a tick later.
+    await flush();
+    await act(() => button('揭晓答案').click());
+    await flush();
+    submitReview.mockResolvedValueOnce({ ...outcome, nextState: { ...forgotten, lapses: 5 } });
+    await act(() => button('忘了').click());
+    await flush();
+    expect(root.textContent).toContain('这张卡已经忘了 5 次');
+    await act(() => { key('Enter'); });
+    expect(root.textContent).not.toContain('这张卡已经忘了');
+    expect(updateCardStatus).toHaveBeenCalledTimes(1);
   });
 
   it('skips only for this session without rating or consuming the review budget', async () => {

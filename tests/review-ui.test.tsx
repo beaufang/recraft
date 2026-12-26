@@ -389,8 +389,8 @@ describe('live review workspace', () => {
     expect(openCardForEdit).toHaveBeenCalledWith('Damaged.md');
   });
 
-  it('names the notes that lack an identity and registers them only on request', async () => {
-    const { props, host } = fixture();
+  it('names each note that lacks an identity, opens it and registers it only on request', async () => {
+    const { props, host, openCardForEdit } = fixture();
     vi.mocked(host.getUnregisteredCards).mockReturnValue([
       { path: 'Cards/B.md', title: 'B', status: 'draft' }, { path: 'Cards/A.md', title: 'A', status: 'active' },
     ]);
@@ -398,13 +398,39 @@ describe('live review workspace', () => {
       render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
     });
     expect(root.textContent).toContain('2 篇笔记有卡片状态但缺少 ID，暂不参与复习');
+    // Each row says which note it is and what it claims to be, so the reader can judge it before acting.
+    const rows = [...root.querySelectorAll('.recraft-note-rows > .recraft-row')];
+    expect(rows.map(node => node.textContent)).toEqual(['Cards/B.md草稿打开补上 ID', 'Cards/A.md复习中打开补上 ID']);
     expect(host.registerCards).not.toHaveBeenCalled();
-    await act(() => { button('补上 ID').click(); });
+    await act(() => { button('打开').click(); });
+    expect(openCardForEdit).toHaveBeenCalledWith('Cards/B.md');
+    // One note at a time, for the ones the reader has judged…
+    await act(() => { rows[1]!.querySelectorAll('button')[1]!.click(); });
+    expect(host.registerCards).toHaveBeenCalledExactlyOnceWith(['Cards/A.md']);
+    // …or all of them at once, once the earlier request has settled.
+    await act(async () => { await Promise.resolve(); });
+    vi.mocked(host.registerCards).mockClear();
+    expect(button('全部补上 ID').disabled).toBe(false);
+    await act(() => { button('全部补上 ID').click(); });
     expect(host.registerCards).toHaveBeenCalledWith(['Cards/B.md', 'Cards/A.md']);
   });
 
-  it('lists the cards that share an identity and lets the copy become a card of its own', async () => {
+  it('keeps a long list of notes without an identity to six rows until asked for all', async () => {
     const { props, host } = fixture();
+    vi.mocked(host.getUnregisteredCards).mockReturnValue(Array.from({ length: 8 }, (_, index) =>
+      ({ path: `Cards/${index}.md`, title: String(index), status: 'draft' as const })));
+    await act(() => {
+      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()} reschedule={vi.fn()} />, root);
+    });
+    expect(root.querySelectorAll('.recraft-note-rows > .recraft-row')).toHaveLength(6);
+    expect(root.textContent).toContain('Cards/5.md');
+    expect(root.textContent).not.toContain('Cards/6.md');
+    await act(() => { button('查看全部 8 篇').click(); });
+    expect(root.querySelectorAll('.recraft-note-rows > .recraft-row')).toHaveLength(8);
+  });
+
+  it('lists the cards that share an identity and lets the copy become a card of its own', async () => {
+    const { props, host, openCardForEdit } = fixture();
     vi.mocked(host.getIdConflicts).mockReturnValue([
       { id: 'twin', cards: [card('Original'), card('Copy', { path: 'Cards/Copy.md' })] },
     ]);
@@ -413,7 +439,12 @@ describe('live review workspace', () => {
     });
     expect(root.textContent).toContain('2 张卡片的 ID 与另一张重复');
     expect(root.textContent).toContain('twin');
-    // The copy is the last row of its group; either row can be chosen.
+    // The copy is the last row of its group; either row can be chosen, and either can be opened first.
+    const open = [...root.querySelectorAll<HTMLButtonElement>('.recraft-note-rows button')]
+      .filter(node => node.textContent?.includes('打开'));
+    expect(open).toHaveLength(2);
+    await act(() => { open[1]!.click(); });
+    expect(openCardForEdit).toHaveBeenCalledWith('Cards/Copy.md');
     const rows = [...root.querySelectorAll('button')].filter(node => node.textContent?.includes('作为新卡片'));
     expect(rows).toHaveLength(2);
     await act(() => { rows[1]!.click(); });

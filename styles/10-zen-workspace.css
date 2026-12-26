@@ -123,8 +123,8 @@
   font-size: var(--rc-small);
 }
 
-/* One shared identity and the cards that claim it. */
-.recraft-conflict {
+/* Rows of a note: files that share an identity, or notes that still lack one. */
+.recraft-note-rows {
   display: grid;
   gap: 6px;
   margin-top: 10px;

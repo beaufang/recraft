@@ -7,6 +7,7 @@ import {
   type TopicSummary,
 } from '../../core';
 import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
+import { statuses } from './CardGallery';
 import { showMenu } from '../menu';
 import { createScopeId } from '../scopes';
 
@@ -70,6 +71,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
   const [budget, setBudget] = useState<SessionBudget>(budgets[2]![1]);
   const [deleting, setDeleting] = useState<string>();
   const [fixing, setFixing] = useState(false);
+  const [showUnregistered, setShowUnregistered] = useState(false);
   const [, refresh] = useState(0);
   useEffect(() => {
     const timer = new Component();
@@ -143,18 +145,35 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, naviga
       前几天还有 {queue.overdueReviewCount} 张待复习
       <button disabled={vacation} onClick={reschedule}>分摊到未来几天<Icon name="arrow-right" /></button>
     </div>}
-    {!!unregistered.length && <div class="recraft-row recraft-between recraft-note">
-      <span>{unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习</span>
-      <button disabled={fixing}
-        onClick={() => void fix(() => host.registerCards(unregistered.map(note => note.path)))}>补上 ID<Icon name="arrow-right" /></button>
-    </div>}
+    {!!unregistered.length && <section class="recraft-note">
+      <div class="recraft-row recraft-between">
+        <span>{unregistered.length} 篇笔记有卡片状态但缺少 ID，暂不参与复习</span>
+        {unregistered.length > 1 && <button disabled={fixing}
+          onClick={() => void fix(() => host.registerCards(unregistered.map(note => note.path)))}>全部补上 ID</button>}
+      </div>
+      <div class="recraft-note-rows">
+        {unregistered.slice(0, showUnregistered ? undefined : 6).map(note => <div key={note.path} class="recraft-row recraft-between">
+          <span class="recraft-row">{note.path}<span class="recraft-muted">{statuses[note.status]}</span></span>
+          <span class="recraft-row">
+            <button onClick={() => void host.openCardForEdit(note.path)}>打开</button>
+            <button disabled={fixing} onClick={() => void fix(() => host.registerCards([note.path]))}>补上 ID</button>
+          </span>
+        </div>)}
+        {unregistered.length > 6 && <button onClick={() => setShowUnregistered(!showUnregistered)}>
+          {showUnregistered ? '收起' : '查看全部 ' + unregistered.length + ' 篇'}<Icon name={showUnregistered ? 'chevron-up' : 'chevron-down'} />
+        </button>}
+      </div>
+    </section>}
     {!!conflicts.length && <section class="recraft-note">
       {conflicted} 张卡片的 ID 与另一张重复，复习记录会混在一起。复制出来的那一张应作为新卡片。
-      {conflicts.map(group => <div key={group.id} class="recraft-conflict">
+      {conflicts.map(group => <div key={group.id} class="recraft-note-rows">
         <span class="recraft-muted">{group.id}</span>
         {group.cards.map(card => <div key={card.path} class="recraft-row recraft-between">
           <span>{card.path}</span>
-          <button disabled={fixing} onClick={() => void fix(() => host.renewCardId(card.path))}>作为新卡片</button>
+          <span class="recraft-row">
+            <button onClick={() => void host.openCardForEdit(card.path)}>打开</button>
+            <button disabled={fixing} onClick={() => void fix(() => host.renewCardId(card.path))}>作为新卡片</button>
+          </span>
         </div>)}
       </div>)}
     </section>}

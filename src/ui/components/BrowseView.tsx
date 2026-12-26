@@ -3,6 +3,7 @@ import type { AdHocScope, CardRecord } from '../../core';
 import type { BrowseFilter, WorkspaceProps } from '../host';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, useCardContent } from './CardContent';
+import { formatCreated } from '../format';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 import { CardAnswer, CardGallery, statuses } from './CardGallery';
@@ -151,6 +152,7 @@ function BrowseCard(props: WorkspaceProps & {
   const [revealed, setRevealed] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const block = markdownProps(props, card.path);
+  const created = formatCreated(card.createdAt, new Date());
   const flip = () => setRevealed(value => !value);
   useShortcuts(props, key => {
     if (key === 'arrowleft') move(-1);
@@ -183,6 +185,7 @@ function BrowseCard(props: WorkspaceProps & {
         <div class="recraft-meta-row">
           <div class="recraft-caption recraft-meta" aria-live="polite">
             {index + 1} / {count}<span>{statuses[card.status]}</span>
+            {created && <span>创建于 {created.label}</span>}
           </div>
           <button class="recraft-outline recraft-original" aria-keyshortcuts="O" onClick={props.openOriginal}>
             <Icon name="file-text" />查看原文<kbd>O</kbd>

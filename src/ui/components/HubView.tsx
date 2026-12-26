@@ -225,17 +225,5 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
         {expanded ? '收起' : '查看全部 ' + visible.length + ' 个主题'}<Icon name={expanded ? 'chevron-up' : 'chevron-down'} />
       </button>}
     </section>
-    <section class="recraft-inboxes">
-      {(['drafts', 'rewrite'] as const).map(tab => {
-        const draft = tab === 'drafts';
-        const list = cards.filter(c => c.status === (draft ? 'draft' : 'rewrite'));
-        return <button key={tab} class="recraft-inbox" onClick={() => navigate(tab)}>
-          <span class="recraft-row"><Icon name={draft ? 'inbox' : 'pencil-line'} />
-            <strong>{draft ? '草稿待审' : '待修订'}</strong><small>{list.length}</small><Icon name="chevron-right" /></span>
-          <span class="recraft-inbox-text">{list[0]?.title ?? (draft ? '没有待审的草稿' : '没有待修订的卡片')}</span>
-          {list[0]?.note && <span class="recraft-muted">{list[0].note}</span>}
-        </button>;
-      })}
-    </section>
   </>;
 }

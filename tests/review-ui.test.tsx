@@ -115,7 +115,7 @@ function fixture() {
       applyReview(current.fsrs, file.path, input.grade, new Date()));
     return outcome;
   });
-  const readCardMarkdown = vi.fn(async () => '# Test\n\n## 提示\nhint\n\n## 解析\nsecret');
+  const readCardMarkdown = vi.fn(async (_path: string) => '# Test\n\n## 提示\nhint\n\n## 解析\nsecret');
   const openCardForEdit = vi.fn();
   const openInternalLink = vi.fn();
   const host = {
@@ -217,6 +217,66 @@ describe('live review workspace', () => {
     await act(async () => { await Promise.resolve(); });
     expect(root.textContent).toContain('还没有问题');
     expect(button('加入复习').disabled).toBe(true);
+  });
+
+  it('lets a draft without a question wait at the end of the line and skips to the next draft', async () => {
+    const { props, readCardMarkdown } = fixture();
+    readCardMarkdown.mockImplementation(async (path: string) => path === 'Blank.md'
+      ? '## 问题\n\n---\n\n## 解析\nsecret' : '# Ready question?');
+    const drafts = [card('Blank', { status: 'draft' }), card('Ready', { status: 'draft' })];
+    // Reads land in stages: every draft first, then the one on screen.
+    const settle = async () => {
+      for (let round = 0; round < 3; round++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await act(() => { render(<DraftTriageView {...props} cards={drafts} />, root); });
+    await settle();
+    // The draft that can be decided comes first; the one still waiting for its question is last.
+    expect(root.textContent).toContain('Ready question?');
+    expect(button('加入复习').disabled).toBe(false);
+    await act(() => { button('下一张').click(); });
+    await settle();
+    expect(root.textContent).toContain('这张草稿还没有问题');
+    expect(button('加入复习').disabled).toBe(true);
+    // Skipping changes nothing: the draft is still a draft.
+    await act(() => { button('下一张').click(); });
+    await settle();
+    expect(root.textContent).toContain('Ready question?');
+  });
+
+  it('lists drafts for choosing and applies one decision to all of them', async () => {
+    const { props, readCardMarkdown, updateCardStatus } = fixture();
+    readCardMarkdown.mockImplementation(async (path: string) => path === 'Blank.md'
+      ? '## 问题\n\n---\n\n## 解析\nsecret' : '# Question ' + path + '?');
+    const drafts = [card('Blank', { status: 'draft' }), card('Ready', { status: 'draft', createdAt: Date.now() }),
+      card('Other', { status: 'draft' })];
+    // Reads land in stages: every draft first, then the one on screen.
+    const settle = async () => {
+      for (let round = 0; round < 3; round++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    await act(() => { render(<DraftTriageView {...props} cards={drafts} />, root); });
+    await settle();
+    await act(() => { button('列表').click(); });
+    // Each row says what the draft asks and when it was made; one without a question says so instead.
+    const rows = [...root.querySelectorAll('.recraft-pick')].map(node => node.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/^Question Ready\.md\?今天 \d{2}:\d{2}$/), expect.stringContaining('Question Other.md?'),
+      'Blank尚未填写问题',
+    ]);
+    const pick = () => [...root.querySelectorAll<HTMLInputElement>('.recraft-pick input')];
+    // A draft without a question cannot be chosen.
+    expect(pick()[2]!.disabled).toBe(true);
+    expect(button('加入复习').disabled).toBe(true);
+    await act(() => { pick()[0]!.click(); pick()[1]!.click(); });
+    await act(() => { button('将选中的 2 张加入复习').click(); });
+    await settle();
+    expect(updateCardStatus).toHaveBeenCalledTimes(2);
+    expect(updateCardStatus).toHaveBeenCalledWith('Ready.md', 'active', undefined, { status: 'draft', note: '' });
+    expect(updateCardStatus).toHaveBeenCalledWith('Other.md', 'active', undefined, { status: 'draft', note: '' });
+    // A row opens that draft alone.
+    await act(() => { button('Question Ready.md?').click(); });
+    expect(root.querySelector('.recraft-pick')).toBeNull();
+    await settle();
+    expect(root.textContent).toContain('Question Ready.md?');
   });
 
   it('skips only for this session without rating or consuming the review budget', async () => {
@@ -386,6 +446,9 @@ describe('live review workspace', () => {
         editScope={vi.fn()} reschedule={vi.fn()} identity={vi.fn()} />, root);
     });
     expect(root.textContent).not.toContain('目标 95%');
+    // The tabs above lead to the drafts and the rewrites; the hub no longer repeats them as cards.
+    expect(root.querySelector('.recraft-inbox')).toBeNull();
+    expect(root.textContent).not.toContain('草稿待审');
     button('打开修复').click();
     expect(openCardForEdit).toHaveBeenCalledWith('Damaged.md');
   });
@@ -748,6 +811,21 @@ describe('card gallery and list', () => {
     await act(() => button('加载更多').click());
     await flush();
     expect(readCardMarkdown).toHaveBeenCalledTimes(40);
+  });
+
+  it('says when each card was created, on its tile and in the single view', async () => {
+    const { props } = fixture();
+    const now = new Date();
+    const time = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const january = new Date(2026, 0, 5);
+    const date = january.toLocaleDateString('zh-CN', january.getFullYear() === now.getFullYear()
+      ? { month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
+    const cards = [card('Fresh', { createdAt: now.getTime() }), card('Old', { createdAt: january.getTime() })];
+    await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    expect(root.textContent).toContain('今天 ' + time);
+    expect(root.textContent).toContain(date);
+    await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="单卡浏览"]')!.click(); });
+    expect(root.textContent).toContain('创建于 今天 ' + time);
   });
 
   it('orders names naturally, supports both date directions and keeps unscheduled cards last', () => {

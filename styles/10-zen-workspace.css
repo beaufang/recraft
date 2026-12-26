@@ -149,9 +149,21 @@
   cursor: pointer;
 }
 
+/* The question of a draft in a list row: text that opens that draft alone. */
+.recraft-root .recraft-pick-text {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+  color: var(--rc-text);
+}
+
 .recraft-pill,
-.recraft-head small,
-.recraft-inbox small {
+.recraft-head small {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -270,21 +282,13 @@
 }
 .recraft-filters { margin-bottom: 14px; }
 
-.recraft-topics,
-.recraft-inboxes {
+.recraft-topics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px 14px;
 }
 
-.recraft-inboxes {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-top: 24px;
-  border-top: 1px solid var(--rc-border);
-}
-
-.recraft-topic,
-.recraft-root button.recraft-inbox {
+.recraft-topic {
   position: relative;
   border-radius: 12px;
   border: 1px solid var(--rc-border);
@@ -373,28 +377,6 @@
 .recraft-root .recraft-topic-link { color: var(--rc-muted); }
 .recraft-root button.recraft-topic-more { padding: 7px; margin-right: -8px; }
 
-.recraft-root button.recraft-inbox {
-  flex-direction: column;
-  align-items: stretch;
-  text-align: start;
-  padding: 20px;
-  color: var(--rc-text);
-  gap: 13px;
-}
-
-.recraft-inbox .recraft-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: var(--rc-body);
-}
-
-.recraft-inbox .recraft-icon:first-child { color: var(--rc-sage); --icon-size: 18px; }
-.recraft-inbox strong { font-weight: 600; }
-.recraft-inbox .recraft-icon:last-child { margin-left: auto; color: var(--rc-muted); }
-.recraft-inbox-text { font-weight: 400; color: var(--rc-muted); }
-.recraft-root button.recraft-inbox { border: none; background: var(--rc-soft); }
-.recraft-root button.recraft-inbox:is(:hover, :focus-visible):enabled { background: var(--rc-hover); }
 
 .recraft-item {
   padding-block: 18px;
@@ -456,15 +438,13 @@
   }
   .recraft-counts { gap: 0; margin-left: -5px; }
   .recraft-launch .recraft-counts button { gap: 3px; font-size: var(--rc-small); padding-inline: 4px; min-height: 40px; }
-  .recraft-counts .recraft-icon { --icon-size: 11px; }
-  .recraft-topics, .recraft-inboxes { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .recraft-topics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .recraft-topic-tools { flex: 1 1 100%; }
   .recraft-topic-tools .recraft-search { flex: 1; }
   .recraft-topic-tools .recraft-search input[type="search"] { width: 100%; min-width: 0; }
   .recraft-topic { padding: 16px 10px 8px 16px; }
   .recraft-topic-foot button { min-height: 44px; }
   .recraft-root button.recraft-topic-more { min-width: 44px; padding: 12px; margin-right: -8px; }
-  .recraft-inboxes { padding-top: 18px; }
   .recraft-triage .recraft-actions > .recraft-row:not(form) { display: grid; grid-template-columns: 1fr 1fr; }
 }
 

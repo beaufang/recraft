@@ -16,7 +16,8 @@
   padding: 3px;
 }
 
-.recraft-browser .recraft-layout button {
+.recraft-browser .recraft-layout button,
+.recraft-triage .recraft-layout button {
   min-height: 30px;
   padding: 5px 12px;
   border-radius: 7px;
@@ -24,7 +25,7 @@
   white-space: nowrap;
 }
 
-.recraft-browser .recraft-layout button[aria-pressed="true"] {
+:is(.recraft-browser, .recraft-triage) .recraft-layout button[aria-pressed="true"] {
   color: var(--rc-text);
   background: var(--rc-bg);
   box-shadow: 0 1px 3px var(--rc-border);
@@ -126,6 +127,23 @@
 .recraft-status.is-active::before { background: color-mix(in srgb, var(--rc-sage) 68%, var(--rc-bg)); }
 .recraft-status:is(.is-draft, .is-rewrite)::before { background: var(--color-orange); }
 .is-cards .recraft-tile-meta { justify-content: space-between; flex-direction: row-reverse; }
+
+/* What a tile is besides its status: its topic and when it was created. */
+.recraft-tile-facts {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.recraft-tile-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--rc-muted);
+  white-space: nowrap;
+}
+.recraft-tile-time .recraft-icon { --icon-size: 13px; }
 .recraft-tile-tag {
   min-width: 0;
   display: inline-flex;
@@ -207,7 +225,7 @@
 
 .is-list .recraft-tile-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(90px, 20%) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0 18px;
   border-bottom: 1px solid var(--rc-border);

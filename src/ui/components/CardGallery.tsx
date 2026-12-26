@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CardRecord, ParsedCard } from '../../core';
 import type { WorkspaceProps } from '../host';
+import { formatCreated } from '../format';
 import { markdownProps, Sections, useCardContent } from './CardContent';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
@@ -120,6 +121,7 @@ function GalleryItem(props: WorkspaceProps & {
   const tile = useRef<HTMLElement>(null);
   const folder = card.path.split('/').slice(-2, -1)[0];
   const empty = parsed?.questionFromTitle === true;
+  const created = formatCreated(card.createdAt, new Date());
 
   // Size changes that come without a DOM mutation, such as an image that finishes loading.
   useLayoutEffect(() => {
@@ -134,8 +136,12 @@ function GalleryItem(props: WorkspaceProps & {
     <div class="recraft-tile-body">
       <div class="recraft-tile-meta">
         <span class={'recraft-status is-' + card.status}>{statuses[card.status]}</span>
-        <span class="recraft-tile-tag" title={card.tags.join(' · ') || card.path}>
-          <Icon name={card.tags[0] ? 'hash' : 'folder'} /><span>{card.tags[0] || folder || '根目录'}</span>
+        <span class="recraft-tile-facts">
+          <span class="recraft-tile-tag" title={card.tags.join(' · ') || card.path}>
+            <Icon name={card.tags[0] ? 'hash' : 'folder'} /><span>{card.tags[0] || folder || '根目录'}</span>
+          </span>
+          {created && <time class="recraft-tile-time" dateTime={created.iso} title="创建时间">
+            <Icon name="clock" />{created.label}</time>}
         </span>
       </div>
       <div class="recraft-tile-question">

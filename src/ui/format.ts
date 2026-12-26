@@ -13,3 +13,16 @@ const difficultyBands: Record<DifficultyBand, string> = { easy: '容易', fair: 
 export function formatDifficulty(band: DifficultyBand): string {
   return difficultyBands[band];
 }
+
+/** When a card was created, the way a person would say it: a time today, a date this year, a full date before. */
+export function formatCreated(timestamp: number | undefined, now: Date): { label: string; iso: string } | null {
+  if (timestamp === undefined || !Number.isFinite(timestamp)) return null;
+  const date = new Date(timestamp);
+  const today = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  const label = today
+    ? '今天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : date.toLocaleDateString('zh-CN', date.getFullYear() === now.getFullYear()
+      ? { month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
+  return { label, iso: date.toISOString() };
+}

@@ -16,7 +16,11 @@ export function IdentityPanel({ host, close }: WorkspaceProps & { close: () => v
   const all = unregistered.length > 0 && chosen.length === unregistered.length;
   const conflicted = conflicts.reduce((sum, group) => sum + group.cards.length, 0);
   function toggle(path: string) {
-    setSelected(chosen.includes(path) ? chosen.filter(item => item !== path) : [...chosen, path]);
+    // Works from the previous selection, not from this render's, so quick clicks in a row all count.
+    setSelected(previous => {
+      const kept = previous.filter(item => unregistered.some(note => note.path === item));
+      return kept.includes(path) ? kept.filter(item => item !== path) : [...kept, path];
+    });
   }
   async function register() {
     setBusy(true);

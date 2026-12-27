@@ -185,6 +185,9 @@
   margin-inline: 8px;
   opacity: 0.45;
 }
+.recraft-meta > span:not(.recraft-icon):first-child::before {
+  content: none;
+}
 
 .recraft-question {
   font-size: clamp(20px, 2.5cqi, 24px);

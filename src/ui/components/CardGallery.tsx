@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { studyDay, isCardDue, type CardRecord, type ParsedCard, type CardStatus } from '../../core';
+import { isCardDue, parseCardMarkdown, studyDay, type CardRecord, type CardStatus, type ParsedCard } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { formatCreated } from '../format';
 import { useShortcuts } from '../useShortcuts';
@@ -41,6 +41,7 @@ function fitTile(tile: HTMLElement, height: number): void {
 }
 
 interface GalleryProps extends WorkspaceProps {
+  now: Date;
   list: readonly CardRecord[];
   layout: 'cards' | 'list';
   hidden: boolean;
@@ -80,16 +81,42 @@ export function CardGallery(props: GalleryProps) {
       });
     });
   }, [layout, hidden, list, props.searching]);
+  useEffect(() => {
+    if (!message) return;
+    const id = window.setTimeout(() => setMessage(''), 4000);
+    return () => window.clearTimeout(id);
+  }, [message]);
+
   async function apply(status: CardStatus) {
     if (busy || props.searching) return;
     setBusy(true);
+    let changed = 0;
     let failed = 0;
+    let skipped = 0;
     try {
       for (const card of chosen) {
         const before = selected.get(card.path);
-        if (before && before.status !== status && !await changeStatus(props.host, before, status)) failed++;
+        if (!before || before.status === status) continue;
+        if (status === 'active') {
+          const source = await props.host.readCardMarkdown(before.path);
+          const parsed = source === null ? null : parseCardMarkdown(source, {
+            fallbackTitle: before.title, questionOverride: before.questionOverride,
+            headingAliases: props.settings.headingAliases,
+          });
+          if (!parsed || parsed.questionFromTitle) {
+            skipped++;
+            continue;
+          }
+        }
+        if (await changeStatus(props.host, before, status)) changed++;
+        else failed++;
       }
-      setMessage(failed ? failed + ' 张未更改，请核对后重试' : '已处理 ' + chosen.length + ' 张');
+      const notes = [
+        changed > 0 ? '已处理 ' + changed + ' 张' : '',
+        skipped > 0 ? skipped + ' 张缺少问题未启用' : '',
+        failed > 0 ? failed + ' 张未更改，请核对后重试' : '',
+      ].filter(Boolean);
+      setMessage(notes.join('，') || '状态已是最新');
       setChecked([]);
     } finally {
       setBusy(false);
@@ -208,22 +235,28 @@ export function CardGallery(props: GalleryProps) {
     </div>
     {layout === 'list' && (chosen.length > 0 || busy ? <div class="recraft-row recraft-batch">
       <span>{busy ? '处理中…' : '已选 ' + chosen.length + ' 张'}</span>
+      {chosen.some(card => card.status !== 'active') && <button disabled={busy || props.searching}
+        onClick={() => void apply('active')}>
+        {chosen.filter(card => card.status !== 'active').every(card => card.status === 'draft') ? '启用' : '恢复复习'}
+      </button>}
       {transitions.map(([status, label]) => <button disabled={busy || props.searching} key={status}
         onClick={() => void apply(status)}>{label}</button>)}
       <button disabled={busy} onClick={() => setChecked([])}>取消</button>
-    </div> : message && <button aria-live="polite" onClick={() => setMessage('')}>{message}</button>)}
+    </div> : message && <div class="recraft-row recraft-batch is-status" role="status" aria-live="polite">
+      <span>{message}</span>
+      <button aria-label="关闭提示" onClick={() => setMessage('')}><Icon name="x" /></button>
+    </div>)}
   </div>;
 }
 
 function GalleryItem(props: WorkspaceProps & {
-  sort: SortField; selected: boolean; disabled: boolean; choose: () => void;
+  now: Date; sort: SortField; selected: boolean; disabled: boolean; choose: () => void;
   card: CardRecord; layout: GalleryProps['layout']; revealed: boolean; toggle: () => void; open: () => void;
 }) {
-  const { card, host, app, layout, revealed, toggle, open } = props;
+  const { card, host, app, layout, revealed, toggle, open, now } = props;
   const parsed = useCardContent(props, card);
   const tile = useRef<HTMLElement>(null);
   const folder = card.path.split('/').slice(-2, -1)[0];
-  const now = new Date();
   const memory = memoryLabel(card, now, props.settings.dayRolloverHour);
   const modified = props.sort === 'modified';
   const created = layout === 'list' || modified || props.sort === 'created'
@@ -278,8 +311,9 @@ function GalleryItem(props: WorkspaceProps & {
       {card.status === 'rewrite' && card.note && <div class="recraft-reason">{card.note}</div>}
       {parsed && revealed && <CardAnswer parsed={parsed} path={card.path} app={app} host={host} />}
       <div class="recraft-tile-actions">
-        <button class="recraft-tile-flip" aria-expanded={revealed} disabled={!parsed} onClick={toggle}>
-          <Icon name={revealed ? 'chevron-up' : 'chevron-down'} />{revealed ? '收起' : '看答案'}
+        <button class="recraft-tile-flip" aria-expanded={revealed} aria-label={revealed ? '收起答案' : '看答案'}
+          disabled={!parsed} onClick={toggle}>
+          <Icon name={revealed ? 'chevron-up' : 'chevron-down'} /><span>{revealed ? '收起' : '看答案'}</span>
         </button>
         <button class="recraft-tile-open" aria-label="单卡浏览" onClick={open}>
           <Icon name="maximize-2" />

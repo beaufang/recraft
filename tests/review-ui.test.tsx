@@ -996,7 +996,25 @@ describe('card gallery and list', () => {
       ['A.md', 'paused', undefined, { id: 'id-A', status: 'active', note: '' }],
       ['B.md', 'paused', undefined, { id: 'id-B', status: 'rewrite', note: 'fix' }],
     ]);
+    expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 2 张');
     expect(props.host.submitReview).not.toHaveBeenCalled();
+  });
+
+  it('batch activates ready non-active cards and skips drafts without an explicit question', async () => {
+    const { props, readCardMarkdown } = fixture();
+    readCardMarkdown.mockImplementation(async path => path === 'Blank.md'
+      ? '## 问题\n\n---\n\n## 解析\nsecret' : '明确问题\n\n---\n答案');
+    const cards = [card('Ready', { status: 'draft' }), card('Blank', { status: 'draft' })];
+    await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    await flush();
+    await act(() => button('列表').click());
+    for (const tile of tiles()) await act(() => tile.querySelector('input')!.click());
+    await act(() => button('启用').click());
+    await flush();
+    expect(vi.mocked(props.host.updateCardStatus).mock.calls).toEqual([
+      ['Ready.md', 'active', undefined, { id: 'id-Ready', status: 'draft', note: '' }],
+    ]);
+    expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 1 张，1 张缺少问题未启用');
   });
 
   it('loads only the first batch of cards and avoids rereading when switching layouts', async () => {

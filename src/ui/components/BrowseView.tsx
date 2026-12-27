@@ -220,7 +220,7 @@ export function BrowseView(props: WorkspaceProps & {
         {searching && <span role="status">正在搜索…</span>}
       </div>}
     </header>}
-    {current && <CardGallery {...props} list={list} sort={sort} order={order} descending={descending}
+    {current && <CardGallery {...props} now={now} list={list} sort={sort} order={order} descending={descending}
       cursor={path} focus={setPath} searching={searching} review={review} eligible={props.start ? eligible.length : 0}
       hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />}
     {current ? single && <BrowseCard key={current.path} {...props} keep={keep} setKeep={setKeep}
@@ -290,12 +290,16 @@ function BrowseCard(props: WorkspaceProps & {
         </div>
         {parsed ? <>
           <MarkdownBlock {...block} markdown={parsed.question} className="recraft-question" />
-          {parsed.hint && <button aria-expanded={hint} onClick={() => setHint(!hint)}>
+          {parsed.hint && <button class="recraft-outline recraft-browse-hint-btn" aria-pressed={hint} aria-expanded={hint}
+            onClick={() => setHint(!hint)}>
             <Icon name="lightbulb" />{hint ? '收起提示' : '显示提示'}<kbd>H</kbd></button>}
-          {parsed.hint && hint && <div class="recraft-hint"><MarkdownBlock {...block} markdown={parsed.hint} /></div>}
+          {parsed.hint && hint && <div class="recraft-hint">
+            <Icon name="lightbulb" /><MarkdownBlock {...block} markdown={parsed.hint} />
+          </div>}
           {revealed && <CardAnswer parsed={parsed} path={card.path} host={props.host} app={props.app} />}
-          {revealed && <button aria-expanded={context} onClick={() => setContext(!context)}>
-            <Icon name={context ? 'chevron-up' : 'chevron-down'} />来源与记忆状态</button>}
+          {revealed && <button class="recraft-outline recraft-browse-context-btn" aria-expanded={context}
+            onClick={() => setContext(!context)}>
+            <Icon name="network" />来源与记忆状态<Icon name={context ? 'chevron-up' : 'chevron-down'} /></button>}
           {revealed && context && <ContextFacts {...props} expanded
             retention={resolveCardPolicy(card, props.settings).effectiveRetention} />}
         </> : <p>{parsed === null ? '无法读取卡片，请切换到下一张。' : '正在读取…'}</p>}

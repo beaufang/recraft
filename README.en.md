@@ -25,7 +25,7 @@ To turn a passage into an answer, select it and run `Recraft: Create flashcard f
 
 ## Your data
 
-Recraft makes no network requests. Use **Copy AI flashcard prompt** for authoring guidance or **Copy Markdown flashcard format** for the template alone. Both commands write to the clipboard and use your configured headings and project field name. They omit the current project unless you opt in. Each new note should have a unique `sr_id` and `sr_status: draft`.
+Recraft makes no network requests. Use **Copy AI flashcard prompt** for authoring guidance or **Copy Markdown flashcard format** for the template alone. Both commands write to the clipboard and use your configured headings and project field name. They omit the default flashcard project unless you opt in. Browsing a project does not change what gets copied. Each new note should have a unique `sr_id` and `sr_status: draft`.
 
 Scheduling fields live in the note’s frontmatter. Review logs are stored per device in `.obsidian/plugins/recraft/logs/`. Include logs and settings in your backup and sync plan if you want to keep history across devices.
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useId, useState } from 'preact/hooks';
 import type { CardRecord, CardStatus } from '../../core';
 import { formatCreated } from '../format';
 import type { WorkspaceProps } from '../host';
@@ -20,6 +20,7 @@ interface TriageUndo {
 
 export function DraftTriageView(props: WorkspaceProps) {
   const { host, app } = props;
+  const layoutLabel = useId();
   const drafts = props.cards.filter(item => item.status === 'draft');
   const parsedOf = useParsedCards(props, drafts);
   const [layout, setLayout] = useState<'single' | 'list'>('single');
@@ -144,7 +145,8 @@ export function DraftTriageView(props: WorkspaceProps) {
       <span>{layout === 'single' ? card.title : '草稿'}</span>
       <div class="recraft-row">
         {undoBanner}
-        <div class="recraft-layout" role="group" aria-label="浏览方式">
+        <span hidden id={layoutLabel}>浏览方式</span>
+        <div class="recraft-layout" role="group" aria-labelledby={layoutLabel}>
           <button aria-pressed={layout === 'list'} onClick={() => setLayout('list')}>列表</button>
           <button aria-pressed={layout === 'single'} onClick={() => setLayout('single')}>单卡</button>
         </div>

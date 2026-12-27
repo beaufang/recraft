@@ -61,13 +61,14 @@ const { FakeMenu } = vi.hoisted(() => {
 
 vi.mock('obsidian', () => ({
   setIcon: vi.fn(),
+  FuzzySuggestModal: class {},
   Notice: class { constructor(public message: string) {} },
   ItemView: class {},
   Menu: FakeMenu,
   Component: class {
     cleanups: (() => void)[] = [];
     load() {}
-    registerInterval(id: number) { this.cleanups.push(() => window.clearInterval(id)); }
+    registerInterval(id: number) { this.cleanups.push(() => globalThis.clearInterval(id)); }
     registerDomEvent(doc: Document, type: string, fn: EventListener, capture: boolean) {
       doc.addEventListener(type, fn, capture);
       this.cleanups.push(() => doc.removeEventListener(type, fn, capture));
@@ -100,7 +101,7 @@ const button = (label: string) => [...root.querySelectorAll('button')].find(b =>
 const topicCard = (label: string) => [...root.querySelectorAll('.recraft-topic')].find(node => node.textContent?.includes(label))!;
 const menuItem = (title: string) => FakeMenu.last!.items.find(item => item.title === title)!;
 const key = (value: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: value }));
-afterEach(() => { render(null, root); });
+afterEach(async () => { await act(() => { render(null, root); }); });
 afterAll(() => {
   dom.close();
   vi.unstubAllGlobals();
@@ -842,6 +843,61 @@ describe('quick browsing', () => {
   });
 });
 
+it('keeps one-off project creation separate from the default and the browser filter', async () => {
+  const { props, updateSettings } = fixture();
+  const createCard = vi.fn();
+  const host = { ...props.host, createCard };
+  const cards = [card('A', { projects: ['Plan', 'Side'], projectValues: ['[[Plan]]', 'Side'], links: ['Plan', 'Side'] })];
+  const show = (currentProject: string) => render(<RecraftApp {...props} host={host} cards={cards}
+    settings={{ ...props.settings, currentProject, favorites: ['project:side'] }} />, root);
+  const click = (selector: string) => act(() => root.querySelector<HTMLButtonElement>(selector)!.click());
+  await act(() => { show(''); });
+  expect(root.textContent).not.toContain('新卡关联');
+  expect(root.querySelector('.recraft-destination')).toBeNull();
+  await click('[aria-label="更多操作：Plan"]');
+  await act(() => { menuItem('设为默认制卡项目').click!(); });
+  expect(updateSettings).toHaveBeenCalledWith({ currentProject: '[[Plan]]' });
+  await act(() => { show('[[Plan]]'); });
+  expect(root.querySelector('.recraft-destination')?.textContent).toBe('Plan');
+  await click('.recraft-new button');
+  expect(createCard).toHaveBeenLastCalledWith(undefined);
+  await click('.recraft-new-more');
+  expect(FakeMenu.last!.items[1]!.title).toBe('为「Side」新建');
+  await act(() => { menuItem('新建普通卡片（不关联项目）').click!(); });
+  expect(createCard).toHaveBeenLastCalledWith('');
+  await act(() => { menuItem('为「Side」新建').click!(); });
+  expect(createCard).toHaveBeenLastCalledWith('Side');
+  await click('[aria-label="取消默认制卡项目"]');
+  expect(updateSettings).toHaveBeenLastCalledWith({ currentProject: '' });
+  const side = topicCard('Side');
+  expect(side.querySelector('.recraft-topic-start')).toBeTruthy();
+  await act(() => side.querySelector<HTMLButtonElement>('.recraft-topic-create')!.click());
+  expect(createCard).toHaveBeenLastCalledWith('Side');
+  await act(() => side.querySelector<HTMLButtonElement>('.recraft-topic-link')!.click());
+  expect(root.querySelector('.recraft-destination')?.textContent).toBe('Side');
+  await click('.recraft-new button');
+  expect(createCard).toHaveBeenLastCalledWith('Side');
+  await click('.recraft-chips .recraft-clear');
+  await click('.recraft-new button');
+  expect(createCard).toHaveBeenLastCalledWith(undefined);
+  expect(updateSettings).toHaveBeenCalledTimes(2);
+});
+
+it('uses the project of a renamed single-project scope but never guesses for mixed scopes', async () => {
+  const { props } = fixture();
+  const createCard = vi.fn();
+  const host = { ...props.host, createCard };
+  const settings = { ...props.settings, currentProject: 'Default', savedScopes: [
+    scope('one', { projects: ['[[Plan]]'] }), scope('mix', { projects: ['Plan', 'Side'] }),
+  ] };
+  for (const [topic, expected] of [['saved:one', '[[Plan]]'], ['saved:mix', undefined], ['project:New', '[[New]]']] as const) {
+    await act(() => { render(<BrowseView key={topic} {...props} settings={settings} host={host} memory={{ topic }}
+      home={vi.fn()} navigate={vi.fn()} />, root); });
+    await act(() => root.querySelector<HTMLButtonElement>('.recraft-new button')!.click());
+    expect(createCard).toHaveBeenLastCalledWith(expected);
+  }
+});
+
 it('copies the full prompt by default and exposes the short format through the native menu', async () => {
   const { props } = fixture();
   const copyAiSpec = vi.fn(async () => {});
@@ -1243,5 +1299,21 @@ describe('personalization controls', () => {
     const signal = train.mock.calls[0]![1];
     await act(() => render(null, root));
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe('Obsidian hover tooltip hygiene', () => {
+  it('names navigation and group containers via aria-labelledby instead of aria-label', async () => {
+    const { props } = fixture();
+    await act(() => {
+      render(<HubView {...props} tab="hub" navigate={vi.fn()} start={vi.fn()} editScope={vi.fn()}
+        reschedule={vi.fn()} identity={vi.fn()} />, root);
+    });
+    const nav = root.querySelector('nav');
+    expect(nav?.hasAttribute('aria-label')).toBe(false);
+    const navLabelId = nav?.getAttribute('aria-labelledby');
+    expect(navLabelId).toBeTruthy();
+    expect(root.querySelector(`[id="${navLabelId}"]`)?.textContent).toBe('工作台');
+    expect(root.querySelector('nav[aria-label], div[aria-label], section[aria-label], aside[aria-label]')).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ npm run build && node .agents/skills/verify-recraft/scripts/verify.mjs run docto
 
 依赖锁变化时先执行 `npm ci`。源码变化后重新构建。构建失败即停，不用上次产物。执行期间停止同一仓库的自动构建。
 
-每次 `run` 从空的系统临时目录启动自己的 Electron 进程，使用独立用户配置、随机名称的合成库、回环地址和动态 CDP 端口。只复制本仓的 `main.js`、`manifest.json`、`styles.css`。在确认库路径、文件哈希和唯一插件后，只对临时库点击信任作者。脚本等待四张卡的元数据，真实按 Ctrl+P 执行 `Recraft: Open review workspace`。工作台可见、新卡数为 1、日志出现 `doctor` 才算就绪。每条路径均自动执行启动、检查和清理。
+每次 `run` 从空的系统临时目录启动自己的 Electron 进程，使用独立用户配置、随机名称的合成库、回环地址和动态 CDP 端口。Windows 默认将其隔离在独立的不可见桌面（Win32 Desktop + Job Object）中运行，不会抢占前台焦点或弹出遮挡窗口；需要目视观察窗口时可附加 `--visible` 或设置 `RECRAFT_QA_VISIBLE=1`。只复制本仓的 `main.js`、`manifest.json`、`styles.css`。在确认库路径、文件哈希和唯一插件后，只对临时库点击信任作者。脚本等待四张卡的元数据，真实按 Ctrl+P 执行 `Recraft: Open review workspace`。工作台可见、新卡数为 1、日志出现 `doctor` 才算就绪。每条路径均自动执行启动、检查和清理。
 
 ## Doctor
 
@@ -42,6 +42,7 @@ node .agents/skills/verify-recraft/scripts/verify.mjs doctor $run
 ```powershell
 node .agents/skills/verify-recraft/scripts/verify.mjs run phone
 node .agents/skills/verify-recraft/scripts/verify.mjs run review
+node .agents/skills/verify-recraft/scripts/verify.mjs run projects
 node .agents/skills/verify-recraft/scripts/verify.mjs run browse
 node .agents/skills/verify-recraft/scripts/verify.mjs run insights
 node .agents/skills/verify-recraft/scripts/verify.mjs run drafts

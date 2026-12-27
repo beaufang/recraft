@@ -23,6 +23,7 @@ describe('project membership', () => {
       ...fm, project: ['Plan', '[[Notes/Plan#Heading|Alias]]', '[[Other]]', '[[Private/Data]]', null, ' '],
     }, DEFAULT_SETTINGS, '')!;
     expect(parsed.projects).toEqual(['Plan', 'Other']);
+    expect(parsed.projectValues).toEqual(['[[Plan]]', '[[Other]]']);
     expect(matchesScopeRule(parsed, { projects: ['[[plan]]'] })).toBe(true);
     expect(matchesScopeRule(parsed, { projects: ['Pla'] })).toBe(false);
     expect(buildCardRecordFromFrontmatter(app, file, { ...fm, project: 'Plan', topic: 'Side' },
@@ -57,6 +58,26 @@ describe('project membership', () => {
     expect(create.mock.calls[1]![1]).toContain('topic:\n  - "[[Other]]"');
     expect(create.mock.calls[1]![1]).not.toContain('Plan');
   });
+  it('inherits valid source projects before the default and supports a deliberate unassigned card', async () => {
+    const create = vi.fn(async (path: string, text: string) => ({ path, text }));
+    const vault = { getAbstractFileByPath: () => null, createFolder: vi.fn(), create };
+    const host = { vault, metadataCache: { ...app.metadataCache, getFileCache: () => ({
+      frontmatter: { topic: ['[[Notes/Plan|Alias]]', 'Plan', 'Text', '[[Private/Data]]', '[[Lock.mdenc]]'] },
+    }) } } as unknown as App;
+    const settings = { ...DEFAULT_SETTINGS, currentProject: 'Default', projectField: 'topic' };
+    await createTemplateCard(host, settings, 'from source', file);
+    await createTemplateCard(host, settings, 'explicit', file, 'Other');
+    await createTemplateCard(host, settings, 'unassigned', file, '');
+    await createTemplateCard(host, { ...settings, inheritSourceMetadata: false }, 'fallback', file);
+    const notes = create.mock.calls.map(([, text]) => text);
+    expect(notes[0]).toContain('topic:\n  - "[[Plan]]"\n  - "Text"\n---');
+    expect(notes[0]).not.toMatch(/Private|mdenc|Default/);
+    expect(notes[1]).toContain('topic:\n  - "Other"');
+    expect(notes[1]).not.toMatch(/Plan|Default/);
+    expect(notes[2]).not.toContain('topic:');
+    expect(notes[3]).toContain('topic:\n  - "Default"');
+  });
+
   it('rejects a replacement file even if its status and note still match', async () => {
     const host = { fileManager: { processFrontMatter: async (_: TFile, update: (data: typeof fm) => void) =>
       update(fm) } } as unknown as App;

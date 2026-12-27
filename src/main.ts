@@ -90,7 +90,7 @@ export default class RecraftPlugin extends Plugin {
       ['create', 'Create flashcard for this project', '为此项目新建闪卡', 'plus'],
       ['browse', 'Browse cards for this project', '浏览此项目闪卡', 'book-open'],
       ['review', 'Review cards for this project', '复习此项目闪卡', 'layers'],
-      ['current', 'Set current note as project', '设为当前项目', 'folder-check'],
+      ['current', 'Set current note as default flashcard project', '设为默认制卡项目', 'folder-check'],
     ] as const;
     for (const [action, name] of actions) {
       this.addCommand({ id: 'project-' + action, name, checkCallback: checking => {
@@ -157,7 +157,7 @@ export default class RecraftPlugin extends Plugin {
     if (action === 'create') this.createCard('', undefined, link);
     else if (action === 'current') {
       void this.updateSettings({ currentProject: link }).then(ok => {
-        if (ok) new Notice('新卡将关联项目「' + project + '」。');
+        if (ok) new Notice('已设为默认制卡项目「' + project + '」。');
       });
     } else void this.activateView(action, undefined, project);
   }
@@ -204,7 +204,7 @@ export default class RecraftPlugin extends Plugin {
       },
       openContextNote: path => this.openNote(path, leaf, 'context'),
       openOriginal: path => this.openNote(path, leaf, 'original'),
-      createCard: () => this.createCard(),
+      createCard: project => this.createCard('', undefined, project),
       copyAiSpec: mode => this.copyAiSpec(mode),
       getUnregisteredCards: () => [...this.unregistered.values()].sort((a, b) => a.path.localeCompare(b.path)),
       getIdConflicts: () => this.idConflicts,
@@ -270,7 +270,7 @@ export default class RecraftPlugin extends Plugin {
     const settings = this.settings;
     const copied = await copyAiCardSpecToClipboard(settings, mode);
     const label = mode === 'prompt' ? 'AI 制卡提示词' : 'Markdown 格式规范';
-    const included = settings.copyCurrentProject && settings.currentProject ? '，已包含当前项目' : '';
+    const included = settings.copyCurrentProject && settings.currentProject ? '，已包含默认制卡项目' : '';
     new Notice(copied ? '已复制 ' + label + included + '。' : '无法复制，请检查剪贴板权限。');
   }
 

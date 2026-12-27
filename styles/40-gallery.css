@@ -394,8 +394,15 @@
     gap: 4px;
   }
   .recraft-browser .recraft-browse-head .recraft-create-tools button { min-height: 40px; }
+  .recraft-browser .recraft-browse-head .recraft-create-tools.has-default {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+  /* The active project already appears in the filters. Keep only a separate default visible. */
+  .recraft-browse-head .recraft-create-tools:not(.has-default) .recraft-destination { display: none; }
+  .recraft-browser .recraft-destination > span:not(.recraft-icon) { max-width: 28cqi; }
   .recraft-browser .recraft-create-tools .recraft-tool span:not(.recraft-icon) { display: none; }
-  .recraft-browser .recraft-layout button { padding-inline: 10px; min-height: 40px; }
+  .recraft-browser .recraft-layout button { padding-inline: 6px; min-height: 40px; }
   .recraft-layout .recraft-icon { display: none; }
   .recraft-gallery-summary { padding-block: 6px; }
   .is-cards .recraft-tile-body { padding: 11px 11px 4px; }

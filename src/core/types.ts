@@ -41,6 +41,8 @@ export interface CardRecord {
   readonly questionOverride?: string;
   readonly tags: readonly string[];
   readonly projects?: readonly string[];
+  /** Same memberships with resolved wikilinks kept for new cards. */
+  readonly projectValues?: readonly string[];
   readonly links: readonly string[];
   /** Normalized scalar/list frontmatter, excluding scheduling fields (sr_*). */
   readonly properties?: Readonly<Record<string, string | readonly string[]>>;

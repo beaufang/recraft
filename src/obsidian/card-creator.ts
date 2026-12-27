@@ -2,6 +2,7 @@ import type { App, TFile } from 'obsidian';
 import { containsQuestionBoundary, DEFAULT_HEADING_ALIASES, demoteQuestionHeadings, type RecraftSettings } from '../core';
 import { isExcludedVaultPath, normalizeVaultPath } from './paths';
 import { newCardId } from './frontmatter';
+import { readProjectValues } from './indexer';
 
 export interface AtomicCardDraft {
   /** `sr_id`: the caller minted it, so the file is a card from the moment it exists. */
@@ -14,7 +15,7 @@ export interface AtomicCardDraft {
   readonly keyPoints?: readonly string[];
   readonly created?: string;
   readonly status?: 'draft' | 'active';
-  readonly project?: { field: string; value: string };
+  readonly project?: { field: string; values: readonly string[] };
   readonly categories?: readonly string[];
   readonly tags?: readonly string[];
   readonly sourceTitle?: string | null;
@@ -51,7 +52,9 @@ export function buildAtomicCardMarkdown(
   const created = draft.created?.trim() || new Date().toISOString();
   const status = question ? draft.status ?? 'draft' : 'draft';
   const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_id: ' + JSON.stringify(draft.id), 'sr_status: ' + status];
-  if (draft.project) yaml.push(draft.project.field + ':', '  - ' + JSON.stringify(draft.project.value));
+  if (draft.project?.values.length) {
+    yaml.push(draft.project.field + ':', ...draft.project.values.map(value => '  - ' + JSON.stringify(value)));
+  }
   for (const field of ['categories', 'tags'] as const) {
     const items = strings(draft[field]);
     if (items.length) yaml.push(field + ':', ...items.map(item => '  - ' + JSON.stringify(item)));
@@ -116,12 +119,17 @@ export async function createAtomicCardFile(
 
 export async function createTemplateCard(
   app: App, settings: RecraftSettings, selection = '', sourceFile: TFile | null = null,
-  project = settings.currentProject,
+  project?: string,
 ): Promise<TFile> {
   if (sourceFile && isExcludedVaultPath(sourceFile.path, settings.excludedFolders)) {
     throw new Error('来源位于排除目录，未提取内容。');
   }
   const source = extractSourceNoteMetadata(app, sourceFile);
+  // An explicit empty string means “ordinary card”, even with a saved default.
+  const inherited = project === undefined && sourceFile && settings.inheritSourceMetadata
+    ? readProjectValues(app, sourceFile, app.metadataCache.getFileCache(sourceFile)?.frontmatter?.[settings.projectField], settings)
+    : [];
+  const projects = inherited.length ? inherited : strings(project ?? settings.currentProject);
   const now = new Date();
   const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
     .map(n => String(n).padStart(2, '0')).join('');
@@ -130,7 +138,7 @@ export async function createTemplateCard(
     title: '闪卡 ' + stamp.slice(0, 8) + '-' + stamp.slice(8),
     created: now.toISOString(), template: settings, status: settings.defaultCardStatus,
     question: '', answer: selection,
-    project: project ? { field: settings.projectField, value: project } : undefined,
+    project: { field: settings.projectField, values: projects },
     categories: settings.inheritSourceMetadata ? source.categories : [],
     tags: settings.inheritSourceMetadata ? source.tags : [],
     sourceTitle: settings.linkSource ? source.sourceTitle : null,

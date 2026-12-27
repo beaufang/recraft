@@ -1,12 +1,13 @@
 import { Component } from 'obsidian';
 import { useSwipe } from '../useSwipe';
-import { useMemo, useState, useRef, useLayoutEffect } from 'preact/hooks';
-import { buildReviewQueue, projectScope, resolveCardPolicy, type AdHocScope, type CardRecord } from '../../core';
+import { useId, useMemo, useState, useRef, useLayoutEffect } from 'preact/hooks';
+import { buildReviewQueue, mirroredTopic, projectKey, projectScope, resolveCardPolicy, type AdHocScope, type CardRecord } from '../../core';
 import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, useCardContent } from './CardContent';
 import { formatCreated } from '../format';
-import { CreationTools, WorkspaceHeader } from './HubView';
+import { WorkspaceHeader } from './HubView';
+import { CreationTools, useProjects } from './CreationTools';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 import { CardAnswer, CardGallery } from './CardGallery';
@@ -28,6 +29,7 @@ export function BrowseView(props: WorkspaceProps & {
   navigate?: (tab: WorkspaceTab, filter?: BrowseFilter) => void;
 }) {
   const { cards, settings, home, memory = {} } = props;
+  const layoutLabel = useId();
   const [status, setStatus] = useState(memory.status ?? '');
   const [topic, setTopic] = useState(memory.topic ?? '');
   const [layout, setLayout] = useState<'cards' | 'list'>(memory.layout ?? 'cards');
@@ -79,6 +81,13 @@ export function BrowseView(props: WorkspaceProps & {
   }, [cards, settings.savedScopes, topic]);
   const scope = useMemo(() => topics.get(topic)?.scope
     ?? (topic ? { kind: 'saved' as const, scopeId: '' } : undefined), [topic, topics]);
+  const creationProjects = useProjects(props);
+  const saved = topic.startsWith('saved:') ? settings.savedScopes.find(item => item.id === topic.slice(6)) : undefined;
+  const project = topic.startsWith('project:') ? topic.slice(8)
+    : saved && mirroredTopic(saved.rule)?.origin === 'project' ? saved.rule.projects?.[0] : undefined;
+  // A project note can open an empty browser before its first card exists.
+  const context = project ? creationProjects.values.get(projectKey(project)) ?? '[[' + project + ']]' : undefined;
+  const tools = <CreationTools {...props} projects={creationProjects} context={context} />;
   const folders = useMemo(() => {
     const paths = new Set<string>();
     for (const card of cards) {
@@ -133,12 +142,13 @@ export function BrowseView(props: WorkspaceProps & {
     if (next) setPath(next.path);
   }
   return <main class="recraft-session recraft-browser">
-    {!single && props.navigate && <WorkspaceHeader cards={cards} tab="browse" navigate={props.navigate} host={props.host} className="recraft-browser-nav" />}
+    {!single && props.navigate && <WorkspaceHeader cards={cards} tab="browse" navigate={props.navigate} tools={tools} className="recraft-browser-nav" />}
     {!single && <header class="recraft-row recraft-browse-head">
       {!props.navigate && <button onClick={home}>
         <Icon name="arrow-left" />返回
       </button>}
-      <div class="recraft-layout" role="group" aria-label="浏览方式">
+      <span hidden id={layoutLabel}>浏览方式</span>
+      <div class="recraft-layout" role="group" aria-labelledby={layoutLabel}>
         {([['cards', '卡片', 'layout-grid'], ['list', '列表', 'list'], ['single', '单卡', 'square']] as const)
           .map(([id, label, icon]) => <button key={id} aria-pressed={single ? id === 'single' : id === layout}
             disabled={id === 'single' && !current} onClick={() => {
@@ -147,7 +157,7 @@ export function BrowseView(props: WorkspaceProps & {
               setSingle(id === 'single');
             }}><Icon name={icon} />{label}</button>)}
       </div>
-      {props.navigate && <CreationTools host={props.host} />}
+      {props.navigate && tools}
       <div class="recraft-row recraft-filters-browse">
         <label class="recraft-search">
           <Icon name="search" />

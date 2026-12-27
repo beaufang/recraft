@@ -312,9 +312,9 @@ export class RecraftSettingTab extends PluginSettingTab {
             if (validProjectField(projectField)) return { projectField };
             new Notice('请输入有效的项目属性名，不能占用内置字段。');
           }),
-        field('当前项目', '新卡自动关联，可填项目名或 [[项目笔记]]。留空取消。', () => plugin.settings.currentProject,
+        field('默认制卡项目', '未指定项目时使用，可填项目名或 [[项目笔记]]。留空取消。', () => plugin.settings.currentProject,
           input => ({ currentProject: input.trim() })),
-        toggle('继承分类和标签', '划词制卡时沿用来源笔记的 categories 和 tags。',
+        toggle('继承项目、分类和标签', '划词制卡时优先沿用来源笔记的项目，同时继承 categories 和 tags。',
           () => plugin.settings.inheritSourceMetadata, inheritSourceMetadata => ({ inheritSourceMetadata })),
         toggle('附加来源链接', '划词制卡时在答案末尾添加来源笔记双链。',
           () => plugin.settings.linkSource, linkSource => ({ linkSource })),
@@ -356,7 +356,7 @@ export class RecraftSettingTab extends PluginSettingTab {
         aliasField('answer', '答案的标题别名'),
       ),
       group('外部 AI 制卡',
-        toggle('复制时包含当前项目', '默认关闭。开启后，两种复制内容都会包含当前项目名或双链。切换项目后仍然生效。',
+        toggle('复制时包含默认制卡项目', '默认关闭。开启后，两种复制内容都包含默认项目名或双链，与浏览筛选无关。',
           () => plugin.settings.copyCurrentProject, copyCurrentProject => ({ copyCurrentProject })),
         row('AI 制卡提示词', '包含选题、去重、文件命名和完整示例。新卡先进入草稿。', setting => {
           setting.addButton(button => button.setButtonText('复制提示词').onClick(() => copySpec('prompt')));

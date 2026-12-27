@@ -188,16 +188,18 @@ export function projectForNote(app: App, file: TFile): string {
   return app.metadataCache.fileToLinktext(file, '', true);
 }
 
-function readProjects(app: App, file: TFile, raw: unknown, settings: RecraftSettings): string[] {
+export function readProjectValues(app: App, file: TFile, raw: unknown, settings: RecraftSettings): string[] {
   const names = new Map<string, string>();
   for (const value of Array.isArray(raw) ? raw : [raw]) {
     if (typeof value !== 'string') continue;
     const name = projectName(value);
     if (!name) continue;
-    const dest = value.trim().startsWith('[[') ? resolveInternalLink(app, name, file.path, settings.excludedFolders) : null;
+    const linked = value.trim().startsWith('[[');
+    const dest = linked ? resolveInternalLink(app, name, file.path, settings.excludedFolders) : null;
     if (dest === undefined) continue;
     const label = dest ? projectForNote(app, dest) : name;
-    names.set(label.toLowerCase(), label);
+    const key = label.toLowerCase();
+    if (linked || !names.has(key)) names.set(key, linked ? '[[' + label + ']]' : label);
   }
   return [...names.values()];
 }
@@ -232,6 +234,7 @@ export function buildCardRecordFromFrontmatter(
     outgoing = extractOutgoingLinks(cache ? { ...cache, frontmatter } : { frontmatter });
   }
 
+  const projectValues = readProjectValues(app, file, frontmatter?.[settings.projectField], settings);
   const created = typeof frontmatter?.created === 'string' ? Date.parse(frontmatter.created) : NaN;
   return {
     id: parsed.id,
@@ -248,7 +251,7 @@ export function buildCardRecordFromFrontmatter(
     tags: extractTags(frontmatter, inlineTags),
     links: outgoing.filter(target =>
       resolveInternalLink(app, target, file.path, settings.excludedFolders) !== undefined),
-    projects: readProjects(app, file, frontmatter?.[settings.projectField], settings),
+    projects: projectValues.map(projectName), projectValues,
     properties: extractCardProperties(frontmatter),
   };
 }

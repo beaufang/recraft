@@ -55,7 +55,7 @@ export interface RecraftViewHost {
   openInternalLink(href: string, sourcePath: string): Promise<void>;
   openOriginal(cardPath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
-  createCard(): void;
+  createCard(project?: string): void;
   copyAiSpec(mode?: CardSpecMode): Promise<void>;
   /** Notes that call themselves cards but have no `sr_id` yet. */
   getUnregisteredCards(): readonly UnregisteredCard[];

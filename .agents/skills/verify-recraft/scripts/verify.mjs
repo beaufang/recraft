@@ -24,9 +24,10 @@ const exe = process.env.OBSIDIAN_EXE || [
 const id = () => randomBytes(8).toString('hex');
 const manifest = JSON.parse(read(join(repo, 'manifest.json')));
 assert.equal(manifest.id, 'recraft');
-let evidence, root, vault, profile, plugin, child, socket, trusted = false;
+let evidence, root, vault, profile, plugin, child, obsidianPid, socket, trusted = false;
 let seq = 0;
 let interrupted = false;
+let desktopName = null;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true; });
 function checkSignal() {
   if (interrupted) throw Error('Interrupted; cleaning up this run');
@@ -129,8 +130,14 @@ async function cleanup() {
   socket?.close();
   if (child?.pid && child.exitCode === null && child.signalCode === null) {
     const ended = new Promise(ok => child.once('exit', ok));
-    child.kill();
-    await Promise.race([ended, sleep(6000, null, { ref: false })]);
+    if (desktopName && child.stdin && !child.stdin.destroyed) {
+      child.stdin.end();
+      await Promise.race([ended, sleep(4000, null, { ref: false })]);
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await Promise.race([ended, sleep(6000, null, { ref: false })]);
+    }
     assert(child.exitCode !== null || child.signalCode, 'Child has not exited, retaining scratch');
   }
   if (root) {
@@ -139,8 +146,194 @@ async function cleanup() {
     assert.equal(realpathSync(root), root);
     rmSync(root, { recursive: true, maxRetries: 10, retryDelay: 250 });
     assert(!existsSync(root));
-    record('cleanup', { removed: root, pid: child?.pid });
+    record('cleanup', { removed: root, pid: obsidianPid ?? child?.pid, ...(desktopName ? { desktop: desktopName } : {}) });
   }
+}
+
+const hiddenDesktopScript = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+
+public static class RecraftHiddenDesktop {
+    const uint GENERIC_ALL = 0x10000000;
+    const uint CREATE_SUSPENDED = 0x00000004;
+    const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
+    const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+    const uint WAIT_TIMEOUT = 0x00000102;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateDesktopW(string lpszDesktop, IntPtr lpszDevice, IntPtr pDevmode, uint dwFlags, uint dwDesiredAccess, IntPtr lpsa);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool CloseDesktop(IntPtr hDesktop);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(IntPtr hJob, int infoType, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo, uint cbJobObjectInfoLength);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint ResumeThread(IntPtr hThread);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr hObject);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public uint cb;
+        public string lpReserved;
+        public string lpDesktop;
+        public string lpTitle;
+        public uint dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public ushort wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION {
+        public IntPtr hProcess, hThread;
+        public uint dwProcessId, dwThreadId;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_BASIC_LIMIT_INFORMATION {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass, SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IO_COUNTERS {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+
+    static string QuoteArg(string arg) {
+        if (arg.Length == 0) return "\\"\\"";
+        bool needQuote = false;
+        foreach (char c in arg) {
+            if (c == ' ' || c == '\\t' || c == '"') { needQuote = true; break; }
+        }
+        if (!needQuote) return arg;
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in arg) {
+            if (c == '\\\\') { backslashes++; }
+            else if (c == '"') { sb.Append('\\\\', backslashes * 2 + 1); sb.Append('"'); backslashes = 0; }
+            else { sb.Append('\\\\', backslashes); sb.Append(c); backslashes = 0; }
+        }
+        sb.Append('\\\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    public static int Run(string desktopName, string exePath, string[] args, string cwd) {
+        IntPtr hDesk = IntPtr.Zero;
+        IntPtr hJob = IntPtr.Zero;
+        var pi = new PROCESS_INFORMATION();
+        try {
+            hDesk = CreateDesktopW(desktopName, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
+            if (hDesk == IntPtr.Zero) throw new Exception("CreateDesktopW failed: " + Marshal.GetLastWin32Error());
+            hJob = CreateJobObjectW(IntPtr.Zero, null);
+            if (hJob == IntPtr.Zero) throw new Exception("CreateJobObjectW failed: " + Marshal.GetLastWin32Error());
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (!SetInformationJobObject(hJob, 9, ref info, (uint)Marshal.SizeOf(info))) {
+                throw new Exception("SetInformationJobObject failed: " + Marshal.GetLastWin32Error());
+            }
+            var cmd = new StringBuilder(QuoteArg(exePath));
+            foreach (string a in args) { cmd.Append(' '); cmd.Append(QuoteArg(a)); }
+            var si = new STARTUPINFO();
+            si.cb = (uint)Marshal.SizeOf(si);
+            si.lpDesktop = "WinSta0\\\\" + desktopName;
+            if (!CreateProcessW(exePath, cmd.ToString(), IntPtr.Zero, IntPtr.Zero, false,
+                CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero, cwd, ref si, out pi)) {
+                throw new Exception("CreateProcessW failed: " + Marshal.GetLastWin32Error());
+            }
+            if (!AssignProcessToJobObject(hJob, pi.hProcess)) {
+                throw new Exception("AssignProcessToJobObject failed: " + Marshal.GetLastWin32Error());
+            }
+            if (ResumeThread(pi.hThread) == uint.MaxValue) {
+                throw new Exception("ResumeThread failed: " + Marshal.GetLastWin32Error());
+            }
+            Console.WriteLine("PID:" + pi.dwProcessId);
+            Console.Out.Flush();
+            var stopTask = Task.Run(() => { try { Console.In.ReadLine(); } catch { } });
+            while (!stopTask.IsCompleted && WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT) { }
+            uint code = 0;
+            if (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT) {
+                TerminateJobObject(hJob, 0);
+                WaitForSingleObject(pi.hProcess, 5000);
+            } else {
+                GetExitCodeProcess(pi.hProcess, out code);
+                TerminateJobObject(hJob, code);
+            }
+            return (int)code;
+        } finally {
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            if (hJob != IntPtr.Zero) CloseHandle(hJob);
+            if (hDesk != IntPtr.Zero) CloseDesktop(hDesk);
+        }
+    }
+}
+"@
+$argsList = [string[]](ConvertFrom-Json $env:RECRAFT_QA_ARGS)
+exit [RecraftHiddenDesktop]::Run($env:RECRAFT_QA_DESKTOP, $env:RECRAFT_QA_EXE, $argsList, $env:RECRAFT_QA_CWD)
+`;
+
+async function spawnBackground(token, args, env) {
+  desktopName = 'RecraftQA_' + token;
+  const shell = process.env.PWSH_EXE || 'pwsh';
+  child = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', hiddenDesktopScript], {
+    env: {
+      ...env,
+      RECRAFT_QA_DESKTOP: desktopName,
+      RECRAFT_QA_EXE: exe,
+      RECRAFT_QA_CWD: root,
+      RECRAFT_QA_ARGS: JSON.stringify(args),
+    },
+    cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk.toString(); });
+  obsidianPid = await new Promise((ok, fail) => {
+    let buf = '';
+    const timer = setTimeout(() => fail(Error('Timed out starting hidden desktop host: ' + stderr.trim())), 15000);
+    function done(err, pid) {
+      clearTimeout(timer);
+      child.stdout.off('data', onData);
+      child.off('error', onError);
+      child.off('exit', onExit);
+      if (err) fail(err); else ok(pid);
+    }
+    function onData(chunk) {
+      buf += chunk.toString();
+      const match = buf.match(/PID:(\d+)/);
+      if (match) done(null, Number(match[1]));
+    }
+    function onError(err) { done(err); }
+    function onExit(code) { done(Error('Hidden desktop host exited (' + code + '): ' + stderr.trim())); }
+    child.stdout.on('data', onData);
+    child.once('error', onError);
+    child.once('exit', onExit);
+  });
 }
 
 async function launch() {
@@ -157,13 +350,20 @@ async function launch() {
   plugin = join(vault, '.obsidian', 'plugins', 'recraft');
   seed(token);
   json(join(evidence, 'seeded.json'), disk());
-  child = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-address=127.0.0.1',
-    '--remote-debugging-port=0', '--disable-background-networking', '--no-first-run'], {
-    env: { ...process.env, OBSIDIAN_CONFIG_DIR: profile, APPDATA: root, XDG_CONFIG_HOME: root },
-    cwd: root, windowsHide: true, stdio: 'ignore',
-  });
-  await new Promise((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
-  record('launch', { pid: child.pid, profile, vault, build });
+  const env = { ...process.env, OBSIDIAN_CONFIG_DIR: profile, APPDATA: root, XDG_CONFIG_HOME: root };
+  const args = ['--user-data-dir=' + profile, '--remote-debugging-address=127.0.0.1',
+    // An occluded test window can suspend the requestAnimationFrame that refreshes the workspace.
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+    '--remote-debugging-port=0', '--disable-background-networking', '--no-first-run'];
+  if (useBackground) {
+    await spawnBackground(token, args, env);
+  } else {
+    desktopName = null;
+    child = spawn(exe, args, { env, cwd: root, windowsHide: true, stdio: 'ignore' });
+    await new Promise((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
+    obsidianPid = child.pid;
+  }
+  record('launch', { pid: obsidianPid, profile, vault, build, background: useBackground, ...(desktopName ? { desktop: desktopName } : {}) });
   const port = await connect();
   return { token, port, build };
 }
@@ -503,8 +703,24 @@ const journeys = {
     await click('[aria-label="收藏Plan"]');
     await see('favorite project', visible('[aria-label="取消收藏Plan"]'));
     await snapshot('01-projects');
+    await click('[aria-label="更多操作：Plan"]');
+    await click('.menu-item','设为默认制卡项目');
+    await see('default visible', contains('.recraft-destination','Plan'));
+    await snapshot('01-default');
+    await click('[aria-label="取消默认制卡项目"]');
+    await see('default cleared', '!document.querySelector(".recraft-destination")');
+    await click('.recraft-new-more');
+    await see('one-off menu', contains('.menu','新建普通卡片') + ' && ' + contains('.menu','为「Plan」新建'));
+    await snapshot('01-options');
+    await click('.menu-item','搜索项目');
+    await see('picker',visible('.prompt-input:focus'));
+    await type('Practice');
+    await see('matching project', contains('.suggestion-item.is-selected','Practice'));
+    await snapshot('01-search');
+    await key('Escape','Escape',27);
+    await see('picker dismissed', '!document.querySelector(".prompt-input,.modal-container")');
     await openPlan();
-    await command('Set current note as project');
+    await command('Set current note as default flashcard project');
     await wait('current project stored', () => existsSync(join(plugin, 'data.json')) &&
       JSON.parse(read(join(plugin, 'data.json'))).currentProject === '[[Plan]]');
     await command('Browse cards for this project');
@@ -545,7 +761,44 @@ const journeys = {
     const settings = JSON.parse(read(join(plugin,'data.json')));
     assert.deepEqual(settings.favorites, ['project:plan']);
     assert(!('query' in settings));
-    json(join(evidence, 'projects.json'), { note, retry: read(noteFile('Retry')), index: read(noteFile('Index')) });
+    await command('Open review workspace');
+    await homeFromReview();
+    await click('.recraft-filters button','项目');
+    await click('.recraft-topic:has([aria-label="更多操作：Plan B"]) .recraft-topic-link');
+    await see('browser overrides default', contains('.recraft-destination','Plan B'));
+    await snapshot('08-context');
+    await click('.recraft-new > button:first-child');
+    await see('second native card', 'app.workspace.activeLeaf?.view.file?.path.startsWith("Cards/闪卡 ")');
+    const contextual = read(join(vault,await evaluate('app.workspace.activeLeaf.view.file.path')));
+    assert.match(contextual,/project:\s+- "Plan B"/);
+    assert(!contextual.includes('[[Plan]]'));
+    await command('Open review workspace');
+    await see('project still open', contains('.recraft-chips','Plan B'));
+    await click('.recraft-new-more');
+    await click('.menu-item','新建普通卡片');
+    await see('ordinary native card', 'app.workspace.activeLeaf?.view.file?.path.startsWith("Cards/闪卡 ")');
+    const ordinary = read(join(vault,await evaluate('app.workspace.activeLeaf.view.file.path')));
+    assert(!ordinary.includes('project:'));
+    assert.equal(JSON.parse(read(join(plugin,'data.json'))).currentProject, '[[Plan]]');
+    await command('Open review workspace');
+    await see('browser visible again', visible('.recraft-gallery'));
+    await phoneViewport(360, 686, ['is-android','has-native-chrome','is-floating-nav'], 18);
+    await see('phone create button', visible('.recraft-browse-head .recraft-new-more'));
+    await see('phone toolbar uses the visible project filter', contains('.recraft-chips','Plan B')
+      + ' && !' + visible('.recraft-browse-head .recraft-destination'));
+    await see('project notice dismissed', '!document.querySelector(".notice")');
+    await snapshot('09-phone-context');
+    await returnFromBrowse();
+    await click('.recraft-filters button','项目');
+    await snapshot('10-phone-projects');
+    await click('.recraft-new-more');
+    await see('default can be cleared in menu', contains('.menu','取消默认制卡项目'));
+    await key('Escape','Escape',27);
+    await see('menu dismissed', '!document.querySelector(".menu")');
+    await see('default beside create on phone', element('.recraft-head .recraft-create-tools') + '.clientHeight <= 48 && '
+      + element('.recraft-head .recraft-create-tools') + '.scrollWidth <= ' + element('.recraft-head .recraft-create-tools') + '.clientWidth');
+    await snapshot('11-phone-default');
+    json(join(evidence, 'projects.json'), { note, contextual, ordinary, retry: read(noteFile('Retry')), index: read(noteFile('Index')) });
   },
   async review() {
     await click('.recraft-start .mod-cta','开始复习');
@@ -638,12 +891,12 @@ async function run(feature) {
   let failure;
   try {
     const session = await launch();
-    json(join(evidence,'session.json'), { ...session, feature, root, pid: child.pid });
+    json(join(evidence,'session.json'), { ...session, feature, root, pid: obsidianPid, background: useBackground });
     await ready();
     const before = disk();
     json(join(evidence, 'before.json'), before);
     assert.deepEqual(before, JSON.parse(read(join(evidence, 'seeded.json'))), 'Startup changed the fixture');
-    if (feature === 'doctor' && process.argv[4] === '--hold') {
+    if (feature === 'doctor' && holdMode) {
       record('inspection', { token: session.token, seconds: 30 });
       for (let i = 0; i < 120; i++) {
         checkSignal();
@@ -659,7 +912,7 @@ async function run(feature) {
     const expected = { drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
     if (feature === 'projects') {
       const newNote = changed.filter(name=>/^Cards\/闪卡 .*\.md$/.test(name));
-      assert.equal(newNote.length, 1);
+      assert.equal(newNote.length, 3);
       const required = ['.obsidian/plugins/recraft/data.json','Cards/Index.md',...newNote];
       if (changed.includes('Cards/Retry.md')) required.push('Cards/Retry.md');
       assert.deepEqual(changed, required.sort());
@@ -689,9 +942,13 @@ async function run(feature) {
   checkSignal();
   record('pass', { feature, snapshots: snapshots.length });
 }
-const [mode, feature] = process.argv.slice(2);
+const [mode, feature, ...extraArgs] = process.argv.slice(2);
+const visibleFlag = extraArgs.includes('--visible') || /^(1|true)$/i.test(process.env.RECRAFT_QA_VISIBLE || '');
+const holdMode = extraArgs.includes('--hold');
+const useBackground = process.platform === 'win32' && !visibleFlag;
 if (mode === 'doctor') {
   // Passive inspection only. Never launch, trust, click, close or delete another run's vault.
+  assert(extraArgs.length === 0, 'doctor accepts only a 16-hex run token');
   assert.match(feature ?? '', /^[a-f0-9]{16}$/);
   const state = JSON.parse(read(join(artifacts, feature, 'session.json')));
   assert.equal(state.token, feature);
@@ -709,7 +966,8 @@ if (mode === 'doctor') {
   } finally { socket?.close(); }
 } else {
   assert(mode === 'run' && (feature === 'doctor' || Object.hasOwn(journeys, feature)), 'Expected run doctor or a mapped journey');
-  assert(process.argv.length === 4 || (feature === 'doctor' && process.argv.length === 5 && process.argv[4] === '--hold'),
-    'Only run doctor accepts --hold');
+  for (const flag of extraArgs) {
+    assert(flag === '--visible' || (feature === 'doctor' && flag === '--hold'), 'Unsupported flag: ' + flag);
+  }
   await run(feature);
 }

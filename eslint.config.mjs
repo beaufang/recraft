@@ -65,6 +65,10 @@ export default [
           selector: 'CallExpression[callee.type="MemberExpression"][callee.property.name=/^(createElement|createDocumentFragment)$/]',
           message: 'Use Preact JSX or Obsidian createEl/createFragment instead of raw document.createElement.',
         },
+        {
+          selector: 'JSXOpeningElement[name.name=/^(nav|section|aside|main|header|footer|div)$/] > JSXAttribute[name.name="aria-label"]',
+          message: 'Obsidian renders aria-label as a hover tooltip; use aria-labelledby with a hidden label element on containers.',
+        },
       ],
     },
   },

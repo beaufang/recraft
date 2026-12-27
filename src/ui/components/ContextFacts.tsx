@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { computeRetrievability, difficultyBand, type CardRecord } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { formatDifficulty } from '../format';
@@ -22,6 +22,7 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
   retention: number; expanded: boolean;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const labelId = useId();
   useLayoutEffect(() => {
     const el = panel.current;
     const canvas = el?.closest('.recraft-canvas');
@@ -43,7 +44,8 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
       recall = '暂不可用';
     }
   }
-  return <aside ref={panel} class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-label="卡片脉络">
+  return <aside ref={panel} class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-labelledby={labelId}>
+    <span hidden id={labelId}>卡片脉络</span>
     {(['outgoing', 'backlink'] as const).map(relation => {
       const subset = links.filter(link => link.relation === relation);
       if (!subset.length) return null;

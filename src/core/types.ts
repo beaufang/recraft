@@ -183,6 +183,7 @@ export const SWIPE_ACTIONS = ['off', 'reveal', 'expand', 'hint', 'skip', 'rewrit
 export type SwipeAction = typeof SWIPE_ACTIONS[number];
 
 export interface RecraftSettings {
+  readonly openOnStartup: boolean;
   readonly swipeLeft: SwipeAction;
   readonly swipeRight: SwipeAction;
   readonly browseSwipe: 'normal' | 'reverse' | 'off';
@@ -223,6 +224,7 @@ export const DEFAULT_HEADING_ALIASES: HeadingAliases = {
 };
 
 export const DEFAULT_SETTINGS: RecraftSettings = {
+  openOnStartup: false,
   excludedFolders: ['Private', 'Templates'],
   defaultCardFolder: 'Cards',
   cardTemplate: 'simple',

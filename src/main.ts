@@ -37,7 +37,10 @@ export default class RecraftPlugin extends Plugin {
     this.addRibbonIcon('layers', 'Open review workspace', () => void this.activateView());
     this.registerCommands();
     this.addSettingTab(new RecraftSettingTab(this.app, this));
-    this.app.workspace.onLayoutReady(() => this.rebuildIndex());
+    this.app.workspace.onLayoutReady(() => {
+      this.rebuildIndex();
+      if (this.settings.openOnStartup) void this.activateView();
+    });
     this.registerEvent(this.app.metadataCache.on('changed', file => {
       this.bumpFileRevision(file.path);
       this.refreshFile(file, true);

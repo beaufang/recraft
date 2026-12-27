@@ -78,6 +78,44 @@ async function setup(options: { separateCache?: boolean; initial?: Record<string
 }
 
 describe('plugin host', () => {
+  it('opens or reveals the workspace on layout ready only when openOnStartup is enabled', async () => {
+    async function boot(saved: Record<string, unknown> | null, existingLeaves: WorkspaceLeaf[] = []) {
+      const setViewState = vi.fn(async () => {});
+      const createdLeaf = { setViewState } as unknown as WorkspaceLeaf;
+      const getLeaf = vi.fn(() => createdLeaf);
+      const revealLeaf = vi.fn(async () => {});
+      const app = {
+        vault: { configDir: '.config', on: vi.fn(), adapter: { exists: () => true, append: vi.fn() },
+          getMarkdownFiles: () => [], getFileByPath: () => null },
+        workspace: {
+          on: vi.fn(), onLayoutReady: (ready: () => void) => ready(),
+          getLeavesOfType: () => existingLeaves, getLeaf, revealLeaf,
+        },
+        metadataCache: { on: vi.fn(), getFirstLinkpathDest: () => null, getFileCache: () => null },
+        fileManager: { processFrontMatter: vi.fn() }, loadLocalStorage: () => 'device-1',
+      } as unknown as App;
+      const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
+      plugin.loadData = async () => saved;
+      await plugin.onload();
+      await Promise.resolve();
+      return { getLeaf, setViewState, revealLeaf, createdLeaf };
+    }
+
+    const off = await boot(null);
+    expect(off.getLeaf).not.toHaveBeenCalled();
+    expect(off.revealLeaf).not.toHaveBeenCalled();
+
+    const opened = await boot({ openOnStartup: true });
+    expect(opened.getLeaf).toHaveBeenCalledExactlyOnceWith('tab');
+    expect(opened.setViewState).toHaveBeenCalledExactlyOnceWith({ type: 'workspace', active: true });
+    expect(opened.revealLeaf).toHaveBeenCalledExactlyOnceWith(opened.createdLeaf);
+
+    const existing = { setViewState: vi.fn() } as unknown as WorkspaceLeaf;
+    const revealed = await boot({ openOnStartup: true }, [existing]);
+    expect(revealed.getLeaf).not.toHaveBeenCalled();
+    expect(revealed.revealLeaf).toHaveBeenCalledExactlyOnceWith(existing);
+  });
+
   it('uses the saved copy preference for commands and workspace, including a pending opt-out', async () => {
     const { plugin, host, commands, processFrontMatter } = await setup();
     const writeText = vi.fn(async (_: string) => {});

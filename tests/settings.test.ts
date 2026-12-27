@@ -18,6 +18,13 @@ describe('mergeSettings', () => {
     })).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('keeps startup auto-open off for legacy and non-boolean settings', () => {
+    for (const raw of [undefined, null, 1, 'true', false]) {
+      expect(mergeSettings({ openOnStartup: raw }).openOnStartup).toBe(false);
+    }
+    expect(mergeSettings({ openOnStartup: true }).openOnStartup).toBe(true);
+  });
+
   it('keeps project disclosure off for legacy and non-boolean settings', () => {
     for (const raw of [undefined, null, 1, 'true', false]) {
       expect(mergeSettings({ currentProject: 'Example', copyCurrentProject: raw }).copyCurrentProject).toBe(false);
@@ -35,6 +42,7 @@ describe('mergeSettings', () => {
       headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
     });
     expect(settings).toEqual({
+      openOnStartup: false,
       projectField: 'project', currentProject: '', copyCurrentProject: false, favorites: [],
       swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null,
       cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,
@@ -83,6 +91,27 @@ describe('mergeSettings', () => {
       .map((rule, index) => ({ id: String(index), name: 'Work', rule, paused: true }));
     expect(mergeSettings({ savedScopes }).savedScopes).toEqual([]);
   });
+});
+
+it('updates openOnStartup through the native toggle', async () => {
+  const plugin = { settings: DEFAULT_SETTINGS, updateSettings: vi.fn(async patch => {
+    plugin.settings = mergeSettings({ ...plugin.settings, ...patch });
+    return true;
+  }) } as unknown as RecraftSettingsHost;
+  const tab = new RecraftSettingTab({} as App, plugin);
+  const toggle = tab.getSettingDefinitions().flatMap(group => group.items)
+    .find(item => item.name === '启动时打开 Recraft');
+  let change: (value: boolean) => Promise<void>;
+  const control = {
+    setValue: () => control,
+    onChange: (fn: typeof change) => { change = fn; },
+  };
+  toggle?.render({ addToggle: (fn: (value: typeof control) => void) => fn(control) } as unknown as Setting);
+  await change!(true);
+  expect(plugin.settings.openOnStartup).toBe(true);
+  await change!(false);
+  expect(plugin.settings.openOnStartup).toBe(false);
+  expect(plugin.updateSettings).toHaveBeenCalledTimes(2);
 });
 
 it('sets and clears the vacation timestamp through the native toggle', async () => {

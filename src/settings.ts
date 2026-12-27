@@ -128,6 +128,7 @@ export function mergeSettings(raw: unknown): RecraftSettings {
   const vacationMode = source.vacationMode === true;
   const started = trimmed(source.vacationStartedAt);
   return {
+    openOnStartup: source.openOnStartup === true,
     excludedFolders: folders.length || (Array.isArray(source.excludedFolders) && !source.excludedFolders.length)
       ? folders : defaults.excludedFolders,
     defaultCardFolder: trimmed(source.defaultCardFolder) || defaults.defaultCardFolder,
@@ -285,6 +286,10 @@ export class RecraftSettingTab extends PluginSettingTab {
           ({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(',') } }));
 
     return [
+      group('工作台',
+        toggle('启动时打开 Recraft', '打开库后自动显示 Recraft 工作台。',
+          () => plugin.settings.openOnStartup, openOnStartup => ({ openOnStartup })),
+      ),
       group('扫描范围',
         field('排除文件夹', '逗号分隔的库内路径，这些位置的笔记不会被当作卡片。',
           () => plugin.settings.excludedFolders.join(', '), input => ({ excludedFolders: strings(input.split(',')) })),

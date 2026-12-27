@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { computeRetrievability, difficultyBand, type CardRecord } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { formatDifficulty } from '../format';
@@ -21,6 +21,17 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
   card: CardRecord;
   retention: number; expanded: boolean;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    const canvas = el?.closest('.recraft-canvas');
+    if (!expanded || !el || !canvas || !el.closest('.is-phone')) return;
+    // Only scroll the reading pane. Leave the toggle reachable above a long source list.
+    const facts = el.getBoundingClientRect();
+    const viewport = canvas.getBoundingClientRect();
+    const delta = Math.min(facts.bottom - viewport.bottom + 16, facts.top - viewport.top - 72);
+    if (delta > 0) canvas.scrollTop += delta;
+  }, [expanded]);
   const links = useMemo(() => host.resolveContextLinks(card.path), [host, card.path, contextRevision]);
   const { fsrs } = card;
   const percent = (value: number) => Number((value * 100).toFixed(2)) + '%';
@@ -32,7 +43,7 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
       recall = '暂不可用';
     }
   }
-  return <aside class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-label="卡片脉络">
+  return <aside ref={panel} class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-label="卡片脉络">
     {(['outgoing', 'backlink'] as const).map(relation => {
       const subset = links.filter(link => link.relation === relation);
       if (!subset.length) return null;

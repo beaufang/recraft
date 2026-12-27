@@ -287,7 +287,95 @@ const homeFromReview = async () => { await click('.recraft-topbar [aria-label="�
 const front = () => see('question without answer', contains('.recraft-question', question) +
   ' && !document.querySelector(".recraft-analysis")');
 const noteFile = name => join(vault, 'Cards', name + '.md');
+// Exercise the actual view and Obsidian's bundled phone styles in the isolated desktop renderer.
+// The simulated viewport is the plugin content area below the native title bar.
+async function phoneViewport(width, height, classes, safe, keyboard = 0) {
+  await verifyIdentity();
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await evaluate('(' + function (classes, safe, keyboard) {
+    const body = document.body;
+    body.classList.remove('theme-light','is-mobile','is-phone','is-android','has-native-chrome',
+      'is-floating-nav','is-hidden-nav','auto-full-screen');
+    body.classList.add('theme-dark','is-mobile','is-phone', ...classes);
+    body.style.setProperty('--safe-area-inset-bottom', safe + 'px');
+    body.style.setProperty('--keyboard-height', keyboard + 'px');
+    if (!document.getElementById('qa-phone')) {
+      const style = document.createElement('style');
+      style.id = 'qa-phone';
+      style.textContent = [
+        'body :has(.recraft-view-mount) {display:block!important; position:static!important; transform:none!important; contain:none!important; overflow:visible!important; container-type:normal!important; width:100vw!important; height:100vh!important; mask-image:none!important}',
+        'body :has(.recraft-view-mount)>:not(:has(.recraft-view-mount),.recraft-view-mount), .titlebar {display:none!important}',
+        'body .view-content:has(.recraft-view-mount) {position:fixed!important; inset:0; margin:0!important; width:100vw; height:calc(100vh - var(--keyboard-height))!important;background:var(--background-primary)}',
+        'body.is-floating-nav:not(.is-hidden-nav)::before,body.is-floating-nav:not(.is-hidden-nav)::after {content:""; position:fixed; z-index:9999; bottom:calc(var(--navbar-bottom-offset) - var(--keyboard-height)); height:var(--navbar-height); border-radius:40px; background:#383838; width:112px; left:16px}',
+        'body.is-floating-nav:not(.is-hidden-nav)::after {left:auto;right:16px;width:var(--navbar-height);background:#8258de;border-radius:16px}',
+      ].join('\n');
+      document.head.append(style);
+    }
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+  }.toString() + ')(' + JSON.stringify(classes) + ',' + safe + ',' + keyboard + ')');
+}
+
+async function checkDock(name, selector, count, clearance, extra = 22) {
+  const result = await evaluate('(' + function (selector) {
+    const mount = document.querySelector('.recraft-view-mount').getBoundingClientRect();
+    const controls = Array.from(document.querySelectorAll(selector), el => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { label: el.innerText, gap: mount.bottom - r.bottom, hit: el.contains(hit),
+        fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && el.scrollWidth <= el.clientWidth + 1 };
+    });
+    return { width: mount.width, height: mount.height, controls };
+  }.toString() + ')(' + JSON.stringify(selector) + ')');
+  record('phone-geometry', { name, clearance, ...result });
+  await snapshot(name);
+  assert.equal(result.controls.length, count);
+  for (const control of result.controls) {
+    assert(control.hit && control.fits, name + ' obscured ' + control.label);
+    assert(control.gap >= clearance && control.gap <= clearance + extra, name + ' clearance ' + control.gap);
+  }
+}
+
 const journeys = {
+  async phone() {
+    const android = ['is-android','has-native-chrome','is-floating-nav'];
+    await click('.recraft-start .mod-cta','开始复习');
+    await front();
+    await phoneViewport(360, 686, android, 18);
+    await checkDock('00-reveal', '.recraft-dock-primary', 1, 98);
+    await click('.recraft-dock button','全部展开');
+    await see('four ratings',count('.recraft-ratings button:enabled') + '===4');
+    await checkDock('00-ratings', '.recraft-ratings button', 4, 98);
+    await click('.recraft-context-toggle');
+    await see('expanded memory panel in view', visible('.recraft-facts') + ' && ' +
+      element('.recraft-facts') + '.getBoundingClientRect().bottom <= ' +
+      element('.recraft-canvas') + '.getBoundingClientRect().bottom');
+    const buttons = '.recraft-ratings button';
+    await checkDock('01-android', buttons, 4, 98);
+    await phoneViewport(320, 510, android, 24);
+    await checkDock('02-small', buttons, 4, 104);
+    await phoneViewport(390, 720, ['is-floating-nav'], 34);
+    await checkDock('03-floating', buttons, 4, 82);
+    await phoneViewport(360, 686, [...android, 'is-hidden-nav'], 18);
+    await checkDock('04-hidden', buttons, 4, 18);
+    await phoneViewport(360, 686, ['is-android','has-native-chrome'], 18);
+    await checkDock('04-native', buttons, 4, 98);
+    await phoneViewport(360, 686, android, 18);
+    await click('.recraft-dock .recraft-mobile');
+    await phoneViewport(360, 686, android, 18, 270);
+    await checkDock('05-keyboard', '.recraft-rewrite button', 2, 0);
+    await click('.recraft-rewrite button','取消');
+    await phoneViewport(360, 686, android, 18);
+    await homeFromReview();
+    await nav('浏览');
+    await click('.recraft-layout button','单卡');
+    await see('browse card', visible('.recraft-browse-actions'));
+    await see('single card tools in one row', element('.recraft-meta-row') + '.clientHeight <= 50');
+    await checkDock('06-single', '.recraft-browse-actions button', 3, 98);
+    await key('Escape','Escape',27);
+    await click('.recraft-layout button','列表');
+    await click('[aria-label="选择 Retry"]');
+    await checkDock('07-batch', '.recraft-batch button', 4, 98);
+  },
   async insights() {
     const trend = () => see('18 of 24 recalled, 12 minutes', [
       contains('.rc-metrics','75.0%'), contains('.rc-metrics','12 分钟'),

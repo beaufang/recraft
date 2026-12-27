@@ -11,6 +11,31 @@
 
 .recraft-view-mount {
   container: recraft / inline-size;
+  --rc-footer-inset: env(safe-area-inset-bottom, 0px);
+}
+
+/* Reserve the phone chrome once, outside every scroll area and sticky footer.
+   Obsidian already shortens the app viewport when the keyboard opens. */
+.is-phone .recraft-view-mount {
+  --rc-footer-inset: 0px;
+  --rc-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --rc-keyboard: var(--keyboard-height, 0px);
+  --rc-nav-inset: 0px;
+  --rc-view-inset: 0px;
+  box-sizing: border-box;
+  padding-bottom: max(0px, var(--rc-view-inset), calc(max(var(--rc-safe-bottom), var(--rc-nav-inset)) - var(--rc-keyboard)));
+}
+
+/* A floating bar sits above the gesture area. Its bottom offset already includes that area. */
+.is-phone:is(.is-floating-nav, .auto-full-screen, .has-native-chrome, .has-native-bar):not(.is-hidden-nav) .recraft-view-mount {
+  --rc-nav-height: max(var(--navbar-height, 0px), var(--mobile-toolbar-height, 48px));
+  --rc-nav-offset: var(--navbar-bottom-offset, max(12px, var(--rc-safe-bottom)));
+  --rc-nav-inset: max(var(--native-toolbar-clearance, 0px), calc(var(--rc-nav-height) + var(--rc-nav-offset)));
+}
+
+/* Obsidian already deducts the keyboard height from this variable. */
+.is-phone:is(.is-floating-nav, .auto-full-screen):not(.is-hidden-nav) .recraft-view-mount {
+  --rc-view-inset: var(--view-bottom-spacing, 0px);
 }
 
 .recraft-root {

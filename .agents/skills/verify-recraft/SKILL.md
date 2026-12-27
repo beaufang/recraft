@@ -40,6 +40,7 @@ node .agents/skills/verify-recraft/scripts/verify.mjs doctor $run
 按 [地图](features/README.md) 选择完整路径。每行都可以单独运行。
 
 ```powershell
+node .agents/skills/verify-recraft/scripts/verify.mjs run phone
 node .agents/skills/verify-recraft/scripts/verify.mjs run review
 node .agents/skills/verify-recraft/scripts/verify.mjs run browse
 node .agents/skills/verify-recraft/scripts/verify.mjs run insights

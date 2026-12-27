@@ -400,7 +400,7 @@
   .recraft-more summary { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
   .recraft-reading, .is-recalling .recraft-reading { padding-block: 18px 28px; }
   .recraft-review .recraft-actions {
-    padding-block: 10px calc(12px + env(safe-area-inset-bottom));
+    padding-block: 10px calc(12px + var(--rc-footer-inset));
     border-top: 1px solid var(--rc-border);
   }
   .recraft-dock { display: flex; flex-direction: column; gap: 8px; }

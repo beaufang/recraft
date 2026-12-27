@@ -69,7 +69,7 @@ export function SavedScopeEditor({ scope, save, close }: {
       <label>双链<input name="links" placeholder="[[项目 A]], [[项目 B]]" defaultValue={rule?.links?.join(', ')} /></label>
       <label>标签<input name="tags" placeholder="#架构, #设计" defaultValue={rule?.tags?.join(', ')} /></label>
     </div>
-    <label>路径前缀<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
+    <label>所在目录<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
     <label>属性（每行一条，全部匹配）<textarea name="properties" placeholder="type=concept"
       defaultValue={Object.entries(rule?.properties ?? {}).map(pair => pair.join('=')).join('\n')} /></label>
     <div class="recraft-pair">

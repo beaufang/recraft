@@ -274,8 +274,8 @@ export class RecraftSettingTab extends PluginSettingTab {
           if (value && !await plugin.updateSettings({ [key]: value })) control.setValue(plugin.settings[key]);
         }));
       });
-    const stepField = (key: 'learningSteps' | 'relearningSteps', name: string) =>
-      field(name, '用逗号分隔的间隔，可用分钟（m）、小时（h）或天（d），如 1m, 10m, 1h。',
+    const stepField = (key: 'learningSteps' | 'relearningSteps', name: string, desc: string) =>
+      field(name, desc,
         () => plugin.settings[key].join(', '), input => {
           const items = strings(input.split(','));
           return items.length && items.every(validStep) ? { [key]: items } : undefined;
@@ -291,33 +291,33 @@ export class RecraftSettingTab extends PluginSettingTab {
           () => plugin.settings.openOnStartup, openOnStartup => ({ openOnStartup })),
       ),
       group('扫描范围',
-        field('排除文件夹', '逗号分隔的库内路径，这些位置的笔记不会被当作卡片。',
+        field('排除文件夹', '多个库内路径用逗号分隔，其中的笔记不会被识别为卡片或读取为来源。',
           () => plugin.settings.excludedFolders.join(', '), input => ({ excludedFolders: strings(input.split(',')) })),
       ),
       group('新建卡片',
-        field('默认保存目录', '使用库内相对路径，例如 Cards。新卡会直接在原生编辑器打开。',
+        field('默认保存目录', '新建卡片的默认存放位置，填库内相对路径（例如 Cards）。',
           () => plugin.settings.defaultCardFolder, input => ({ defaultCardFolder: input })),
-        row('笔记模板', '划词创建时，选中文字会填入答案。', setting => {
+        row('笔记模板', '新建卡片时使用的结构模板；划词创建时，选中文字会填入答案。', setting => {
           setting.addDropdown(control => control.addOptions({ simple: '问题与答案', layered: '问题、提示、要点与答案' })
             .setValue(plugin.settings.cardTemplate).onChange(async input => {
               const cardTemplate = input === 'layered' ? 'layered' : 'simple';
               if (!await plugin.updateSettings({ cardTemplate })) control.setValue(plugin.settings.cardTemplate);
             }));
         }),
-        row('初始状态', '草稿可在审阅后加入复习。', setting => {
+        row('初始状态', '新建卡片的默认状态；存为草稿后，可在「草稿」页审阅再加入复习。', setting => {
           setting.addDropdown(control => control.addOptions({ active: '直接加入复习', draft: '先存为草稿' })
             .setValue(plugin.settings.defaultCardStatus).onChange(async input => {
               const defaultCardStatus = input === 'draft' ? 'draft' : 'active';
               if (!await plugin.updateSettings({ defaultCardStatus })) control.setValue(plugin.settings.defaultCardStatus);
             }));
         }),
-        field('项目属性名', '默认 project，也可用 projects 或 topic。只切换读取和新建所用的属性，不改已有笔记。',
+        field('项目属性名', '用于关联项目的笔记属性名，默认 project，可按库内习惯自定义（例如 projects、项目）。',
           () => plugin.settings.projectField, input => {
             const projectField = input.trim() || 'project';
             if (validProjectField(projectField)) return { projectField };
             new Notice('请输入有效的项目属性名，不能占用内置字段。');
           }),
-        field('默认制卡项目', '未指定项目时使用，可填项目名或 [[项目笔记]]。留空取消。', () => plugin.settings.currentProject,
+        field('默认制卡项目', '未指定项目时默认关联的项目，可填项目名或 [[项目笔记]]，留空则不关联。', () => plugin.settings.currentProject,
           input => ({ currentProject: input.trim() })),
         toggle('继承项目、分类和标签', '划词制卡时优先沿用来源笔记的项目，同时继承 categories 和 tags。',
           () => plugin.settings.inheritSourceMetadata, inheritSourceMetadata => ({ inheritSourceMetadata })),
@@ -329,12 +329,12 @@ export class RecraftSettingTab extends PluginSettingTab {
         numberField('dayRolloverHour', '每日刷新时刻', '学习日从本地几点开始（0–23），过了这个时刻，新一天的到期卡才会出现。'),
         toggle('短期学习步骤', '新卡和遗忘卡先经过几分钟到几天的短间隔，再进入常规复习。',
           () => plugin.settings.enableShortTerm, value => ({ enableShortTerm: value })),
-        stepField('learningSteps', '学习步骤'),
-        stepField('relearningSteps', '重学习步骤'),
+        stepField('learningSteps', '学习步骤', '新卡的短期巩固间隔，逗号分隔，支持 m（分）、h（时）、d（天），如 1m, 10m。'),
+        stepField('relearningSteps', '重学习步骤', '遗忘后的短期重学间隔，逗号分隔，支持 m（分）、h（时）、d（天），如 10m。'),
         toggle('间隔扰动', '给间隔加一点随机浮动，让复习日期分散开。',
           () => plugin.settings.enableFuzz, value => ({ enableFuzz: value })),
       ),
-      group('节奏与水蛭',
+      group('队列与难卡提醒',
         toggle('假期模式', '暂停复习队列，不改动卡片的历史记录。',
           () => plugin.settings.vacationMode, value => ({
             vacationMode: value, vacationStartedAt: value ? new Date().toISOString() : null,
@@ -346,7 +346,7 @@ export class RecraftSettingTab extends PluginSettingTab {
       ),
       group('触屏手势',
         gesture('swipeLeft', '复习时左滑'), gesture('swipeRight', '复习时右滑'),
-        row('单卡浏览', '可反转切卡方向。关闭后仍可使用底部按钮。', setting => {
+        row('单卡浏览', '单卡浏览时横滑切卡的方向；关闭后仍可使用底部按钮。', setting => {
           setting.addDropdown(control => control.addOptions({ normal: '左滑下一张', reverse: '右滑下一张', off: '关闭' })
             .setValue(plugin.settings.browseSwipe).onChange(async input => {
               const browseSwipe = input === 'off' || input === 'reverse' ? input : 'normal';
@@ -361,7 +361,7 @@ export class RecraftSettingTab extends PluginSettingTab {
         aliasField('answer', '答案的标题别名'),
       ),
       group('外部 AI 制卡',
-        toggle('复制时包含默认制卡项目', '默认关闭。开启后，两种复制内容都包含默认项目名或双链，与浏览筛选无关。',
+        toggle('复制时包含默认制卡项目', '默认关闭。开启后，复制提示词或格式规范时会附带默认制卡项目，不受浏览筛选影响。',
           () => plugin.settings.copyCurrentProject, copyCurrentProject => ({ copyCurrentProject })),
         row('AI 制卡提示词', '包含选题、去重、文件命名和完整示例。新卡先进入草稿。', setting => {
           setting.addButton(button => button.setButtonText('复制提示词').onClick(() => copySpec('prompt')));

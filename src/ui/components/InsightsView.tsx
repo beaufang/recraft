@@ -194,7 +194,7 @@ function Calendar({ report, workspace, day, choose, view }: ReportProps & {
     <section class="rc-panel">
       <h2>未来 7 天</h2>
       <Week report={report} day={day} choose={choose} />
-      <p>按当前排期计算，今天含积压。未计入新卡、暂停卡和后续重学。</p>
+      <p>按当前排期计算，今天含积压。未计入新卡、暂缓卡片和后续重学。</p>
       <div class="recraft-note">
         {dateLabel(today + day)} · 到期 {selected.length} 张
         {selected.length > 0 && stats.timed >= 20 && ' · 约 ' + duration(selected.length * stats.duration / stats.timed)}

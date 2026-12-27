@@ -185,7 +185,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
     {(queue.overdueReviewCount > 0 || hasHealth) && <div class="recraft-notices">
       {queue.overdueReviewCount > 0 && <div class="recraft-row recraft-between recraft-note">
         <span>前几天还有 {queue.overdueReviewCount} 张待复习{vacation ? '（退出假期后可分摊）' : ''}</span>
-        <button disabled={vacation} title={vacation ? '退出假期模式后可平滑分摊' : undefined} onClick={reschedule}>
+        <button disabled={vacation} title={vacation ? '退出假期模式后可分摊到未来几天' : undefined} onClick={reschedule}>
           分摊到未来几天<Icon name="arrow-right" />
         </button>
       </div>}

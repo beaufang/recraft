@@ -242,7 +242,7 @@ export function ReviewSessionView(props: Props) {
             <div class="recraft-milestone-icon is-warn"><Icon name="alert-triangle" /></div>
             <h2>当前卡片的调度信息已损坏</h2>
             <p class="recraft-milestone-title">{corrupted.title}</p>
-            <p class="recraft-muted">已暂停评分并保留原始数据，请打开原笔记修复 Frontmatter。</p>
+            <p class="recraft-muted">已暂停评分并保留原始数据，请打开原笔记修复顶部属性。</p>
             <div class="recraft-row recraft-milestone-actions">
               <button class="mod-cta" onClick={() => void host.openCardForEdit(corrupted.path)}>打开修复</button>
               <button class="recraft-outline" onClick={() => {

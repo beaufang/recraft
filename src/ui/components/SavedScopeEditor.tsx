@@ -32,7 +32,7 @@ export function SavedScopeEditor({ scope, save, close }: {
     try {
       const result: SavedScope = {
         id: scope?.id ?? createScopeId(), name,
-        rule: parseScopeFields(field('links'), field('tags'), field('paths'), field('properties')),
+        rule: parseScopeFields(field('links'), field('tags'), field('paths'), field('properties'), field('projects')),
         priority: priority === 'high' || priority === 'low' ? priority : 'normal',
         desiredRetention,
         paused: data.has('paused'),
@@ -46,7 +46,7 @@ export function SavedScopeEditor({ scope, save, close }: {
   }
   return <form class="recraft-column recraft-panel recraft-scope" onInput={event => {
     const data = new FormData(event.currentTarget);
-    const active = ['links', 'tags', 'paths', 'properties'].some(key => {
+    const active = ['projects', 'links', 'tags', 'paths', 'properties'].some(key => {
       const value = data.get(key);
       return typeof value === 'string' && /[^\s,，]/.test(value);
     });
@@ -62,6 +62,7 @@ export function SavedScopeEditor({ scope, save, close }: {
     <h2>{scope ? '编辑范围' : '新建范围'}</h2>
     <label>名称<input autoFocus name="name" placeholder="例如：系统设计面试" required defaultValue={scope?.name} /></label>
     <div class="recraft-muted">同类条件用逗号分隔，匹配任一项即可。不同类条件需同时满足。留空则包含全部卡片。</div>
+    <label>项目<input name="projects" placeholder="项目名或 [[项目笔记]]" defaultValue={rule?.projects?.join(', ')} /></label>
     <div class="recraft-pair">
       <label>双链<input name="links" placeholder="[[项目 A]], [[项目 B]]" defaultValue={rule?.links?.join(', ')} /></label>
       <label>标签<input name="tags" placeholder="#架构, #设计" defaultValue={rule?.tags?.join(', ')} /></label>
@@ -69,6 +70,7 @@ export function SavedScopeEditor({ scope, save, close }: {
     <label>路径前缀<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
     <label>属性（每行一条，全部匹配）<textarea name="properties" placeholder="type=concept"
       defaultValue={Object.entries(rule?.properties ?? {}).map(pair => pair.join('=')).join('\n')} /></label>
+    <label>项目<input name="projects" placeholder="项目名或 [[项目笔记]]" defaultValue={rule?.projects?.join(', ')} /></label>
     <div class="recraft-pair">
       <label>优先级
         <div class="recraft-select">

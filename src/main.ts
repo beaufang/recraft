@@ -7,7 +7,7 @@ import {
 } from './core';
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
-  extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
+  projectForNote, extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
   restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
   ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus,
 } from './obsidian';
@@ -85,6 +85,25 @@ export default class RecraftPlugin extends Plugin {
     navigate('start-review', 'Start global review', 'review');
     navigate('review-drafts', 'Review draft cards', 'drafts');
     navigate('open-rewrite-queue', 'Open revision queue', 'rewrite');
+    const actions = [
+      ['create', 'Create flashcard for this project', '为此项目新建闪卡', 'plus'],
+      ['browse', 'Browse cards for this project', '浏览此项目闪卡', 'book-open'],
+      ['review', 'Review cards for this project', '复习此项目闪卡', 'layers'],
+      ['current', 'Set current note as project', '设为当前项目', 'folder-check'],
+    ] as const;
+    for (const [action, name] of actions) {
+      this.addCommand({ id: 'project-' + action, name, checkCallback: checking => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        if (!file || isExcludedVaultPath(file.path, this.settings.excludedFolders)) return false;
+        if (!checking) this.projectAction(file, action);
+        return true;
+      } });
+    }
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+      if (!(file instanceof TFile) || file.extension !== 'md' || isExcludedVaultPath(file.path, this.settings.excludedFolders)) return;
+      for (const [action, , title, icon] of actions) menu.addItem(item => item.setTitle(title).setIcon(icon)
+        .setSection('recraft').onClick(() => this.projectAction(file, action)));
+    }));
     this.addCommand({ id: 'create-card', name: 'Create flashcard', callback: () => this.createCard() });
     this.addCommand({
       id: 'create-card-from-selection', name: 'Create flashcard from selection',
@@ -109,7 +128,7 @@ export default class RecraftPlugin extends Plugin {
         if (!checking) {
           const current = readLatestCardFrontmatter(this.app, file);
           if (current?.status === 'rewrite' || this.cardMap.get(file.path)?.status === 'rewrite') {
-            new Notice('该卡片处于待修订状态，请在待修订队列中完成修订恢复。');
+            new Notice('该卡片处于待改状态，请在待改队列中完成修订恢复。');
             return true;
           }
           // A note that only calls itself a card gets its identity from this action.
@@ -127,6 +146,18 @@ export default class RecraftPlugin extends Plugin {
       const vacationMode = !this.settings.vacationMode;
       void this.updateSettings({ vacationMode, vacationStartedAt: vacationMode ? new Date().toISOString() : null });
     } });
+  }
+
+  private projectAction(file: TFile, action: 'create' | 'browse' | 'review' | 'current') {
+    if (!this.fileFor(file.path)) return;
+    const project = projectForNote(this.app, file);
+    const link = '[[' + project + ']]';
+    if (action === 'create') this.createCard('', undefined, link);
+    else if (action === 'current') {
+      void this.updateSettings({ currentProject: link }).then(ok => {
+        if (ok) new Notice('新卡将关联项目「' + project + '」。');
+      });
+    } else void this.activateView(action, undefined, project);
   }
 
   private createHost(leaf: WorkspaceLeaf): RecraftViewHost {
@@ -202,23 +233,23 @@ export default class RecraftPlugin extends Plugin {
     }
   }
 
-  private createCard(initialSelection?: string, sourceFile?: TFile | null): void {
+  private createCard(initialSelection?: string, sourceFile?: TFile | null, project?: string): void {
     if (sourceFile && !this.fileFor(sourceFile.path)) {
       new Notice('来源位于排除目录，未提取内容。');
       return;
     }
     if (this.creating) return;
     this.creating = true;
-    void this.openTemplate(initialSelection, sourceFile).finally(() => { this.creating = false; });
+    void this.openTemplate(initialSelection, sourceFile, project).finally(() => { this.creating = false; });
   }
 
   private creating = false;
 
-  private async openTemplate(selection?: string, source?: TFile | null): Promise<void> {
+  private async openTemplate(selection?: string, source?: TFile | null, project?: string): Promise<void> {
     let created: TFile | undefined;
     try {
       const settings = this.settings;
-      created = await createTemplateCard(this.app, settings, selection, source);
+      created = await createTemplateCard(this.app, settings, selection, source, project);
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.openFile(created, { active: true, state: { mode: 'source' } });
       if (!(leaf.view instanceof MarkdownView) || leaf.view.file !== created) return;
@@ -233,7 +264,7 @@ export default class RecraftPlugin extends Plugin {
   }
 
   private async copyAiSpec(): Promise<void> {
-    const copied = await copyAiCardSpecToClipboard();
+    const copied = await copyAiCardSpecToClipboard(this.settings.projectField);
     new Notice(copied ? '已复制 AI 制卡规范。' : '无法复制，请检查剪贴板权限。');
   }
 
@@ -308,7 +339,7 @@ export default class RecraftPlugin extends Plugin {
     }
     try {
       // Only a note the index does not know as a card needs an identity; the write itself re-checks the disk.
-      if (!this.cardMap.get(path)) await writeCardId(this.app, file, newCardId());
+      if (!expected?.id && !this.cardMap.get(path)) await writeCardId(this.app, file, newCardId());
       const written = await writeCardStatus(this.app, file, status, note, expected);
       const card = this.cardMap.get(path)
         ?? (written && { path, title: file.basename, tags: [], links: [], ...written });
@@ -433,8 +464,9 @@ export default class RecraftPlugin extends Plugin {
         new Notice('设置未保存，请重试。');
         return false;
       }
+      const projectChanged = this.settings.projectField !== next.projectField;
       this.settings = next;
-      if (previous.length !== next.excludedFolders.length
+      if (projectChanged || previous.length !== next.excludedFolders.length
         || previous.some((folder, i) => folder !== next.excludedFolders[i])) {
         this.contextRevision++;
         this.rebuildIndex();
@@ -500,11 +532,11 @@ export default class RecraftPlugin extends Plugin {
     });
   }
 
-  private async activateView(tab?: WorkspaceTab, panel?: NavigationRequest['panel']): Promise<void> {
+  private async activateView(tab?: WorkspaceTab, panel?: NavigationRequest['panel'], project?: string): Promise<void> {
     const existing = this.app.workspace.getLeavesOfType(RECRAFT_VIEW_TYPE)[0];
     const leaf = existing ?? this.app.workspace.getLeaf('tab');
     if (!existing) await leaf.setViewState({ type: RECRAFT_VIEW_TYPE, active: true });
     await this.app.workspace.revealLeaf(leaf);
-    if (tab && leaf.view instanceof RecraftView) leaf.view.navigateTo(tab, panel);
+    if (tab && leaf.view instanceof RecraftView) leaf.view.navigateTo(tab, panel, project);
   }
 }

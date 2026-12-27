@@ -87,7 +87,7 @@ export function RewriteForm({ save, cancel, busy }: {
     <input type="text" ref={input} aria-label="修订批注" placeholder="哪里需要改？可留空"
       value={note} onInput={event => setNote(event.currentTarget.value)}
       onKeyDown={event => { if (!event.isComposing && event.key === 'Escape') cancel(); }} />
-    <button class="mod-cta" disabled={busy}>转入待修订</button>
+    <button class="mod-cta" disabled={busy}>转入待改</button>
     <button type="button" disabled={busy} onClick={cancel}>取消</button>
   </form>;
 }

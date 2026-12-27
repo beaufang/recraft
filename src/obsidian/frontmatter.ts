@@ -231,6 +231,7 @@ export async function commitCardReview(
 }
 
 export interface ExpectedCardStatus {
+  readonly id?: string;
   readonly status?: CardStatus | null;
   readonly note?: string;
 }
@@ -245,6 +246,7 @@ export async function writeCardStatus(
   let written: ParsedFrontmatterCard | null = null;
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     const current = readCardFrontmatter(fm);
+    if (expected?.id !== undefined && current?.id !== expected.id) throw new CardConflictError();
     if (expected?.status !== undefined && (current?.status ?? null) !== expected.status) {
       throw new CardConflictError('Card status changed.');
     }

@@ -60,10 +60,15 @@ function weights(value: unknown, stepCount: number, shortTerm: boolean): readonl
   }
 }
 
+export function validProjectField(name: string): boolean {
+  return /^[\p{L}_][\p{L}\p{N}_-]*$/u.test(name)
+    && !/^(sr_|__|(?:created|categories|tags|position|aliases|cssclasses|constructor|prototype|question|true|false|null)$)/i.test(name);
+}
+
 function parseRule(raw: unknown): ScopeRule | null {
   if (!isRecord(raw)) return null;
-  const rule: Partial<Record<'links' | 'tags' | 'pathPrefixes', string[]>> = {};
-  for (const key of ['links', 'tags', 'pathPrefixes'] as const) {
+  const rule: Partial<Record<'projects' | 'links' | 'tags' | 'pathPrefixes', string[]>> = {};
+  for (const key of ['projects', 'links', 'tags', 'pathPrefixes'] as const) {
     if (raw[key] === undefined) continue;
     const values = strings(raw[key]);
     // A malformed filter must not silently become a global pause.
@@ -79,7 +84,7 @@ function parseRule(raw: unknown): ScopeRule | null {
     if (Object.keys(raw.properties).length) return null;
   }
   if (!Object.keys(rule).length && Object.keys(raw).some(key =>
-    !['links', 'tags', 'pathPrefixes', 'properties'].includes(key))) return null;
+    !['projects', 'links', 'tags', 'pathPrefixes', 'properties'].includes(key))) return null;
   return rule;
 }
 
@@ -151,6 +156,9 @@ export function mergeSettings(raw: unknown): RecraftSettings {
       question: aliasList('question'), hint: aliasList('hint'),
       keyPoints: aliasList('keyPoints'), answer: aliasList('answer'),
     },
+    currentProject: trimmed(source.currentProject),
+    projectField: validProjectField(trimmed(source.projectField)) ? trimmed(source.projectField) : 'project',
+    favorites: [...new Set(strings(source.favorites))],
     savedScopes: savedScopes(source.savedScopes),
   };
 }
@@ -273,6 +281,14 @@ export class RecraftSettingTab extends PluginSettingTab {
               if (!await plugin.updateSettings({ defaultCardStatus })) control.setValue(plugin.settings.defaultCardStatus);
             }));
         }),
+        field('项目属性名', '默认 project，也可用 projects 或 topic。只切换读取和新建所用的属性，不改已有笔记。',
+          () => plugin.settings.projectField, input => {
+            const projectField = input.trim() || 'project';
+            if (validProjectField(projectField)) return { projectField };
+            new Notice('请输入有效的项目属性名，不能占用内置字段。');
+          }),
+        field('当前项目', '新卡自动关联，可填项目名或 [[项目笔记]]。留空取消。', () => plugin.settings.currentProject,
+          input => ({ currentProject: input.trim() })),
         toggle('继承分类和标签', '划词制卡时沿用来源笔记的 categories 和 tags。',
           () => plugin.settings.inheritSourceMetadata, inheritSourceMetadata => ({ inheritSourceMetadata })),
         toggle('附加来源链接', '划词制卡时在答案末尾添加来源笔记双链。',
@@ -317,7 +333,7 @@ export class RecraftSettingTab extends PluginSettingTab {
       group('外部 AI 制卡',
         row('制卡规范', '复制给外部 AI 助手的 Markdown 制卡说明。', setting => {
           setting.addButton(button => button.setButtonText('复制规范').onClick(async () => {
-            const copied = await copyAiCardSpecToClipboard();
+            const copied = await copyAiCardSpecToClipboard(plugin.settings.projectField);
             new Notice(copied ? '已复制制卡规范。' : '复制失败，请重试。');
           }));
         }),

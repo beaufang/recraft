@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { WorkspaceProps } from '../host';
-import { statuses } from './CardGallery';
+import { statuses } from './CardActions';
 import { Icon } from './Icon';
 
 /**

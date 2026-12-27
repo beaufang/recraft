@@ -9,12 +9,12 @@ export function RewriteQueueView(props: WorkspaceProps) {
   const parsedOf = useParsedCards(props, queue);
   if (!queue.length) return <section class="recraft-empty">
     <Icon name="check-circle-2" />
-    <h2>目前没有待修订的卡片</h2>
-    <p>复习时遇到问题太宽或答案过长的卡片，可随时标为待修订集中打磨。</p>
+    <h2>目前没有待改的卡片</h2>
+    <p>复习时遇到问题太宽或答案过长的卡片，可随时标为待改集中打磨。</p>
   </section>;
   return <section class="recraft-column recraft-panel">
     <div class="recraft-row recraft-between recraft-caption">
-      <span>待修订队列</span>
+      <span>待改队列</span>
       <span class="recraft-pill is-warn">待改 {queue.length} 张</span>
     </div>
     {queue.map(card => {

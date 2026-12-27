@@ -41,8 +41,8 @@ export class RecraftView extends ItemView {
     await Promise.resolve();
   }
 
-  navigateTo(tab: WorkspaceTab, panel?: NavigationRequest['panel']): void {
-    this.navigationRequest = { tab, panel };
+  navigateTo(tab: WorkspaceTab, panel?: NavigationRequest['panel'], project?: string): void {
+    this.navigationRequest = { tab, panel, project };
     this.renderView();
   }
 

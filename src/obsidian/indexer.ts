@@ -1,4 +1,5 @@
 import type { App, CachedMetadata, TFile } from 'obsidian';
+import { projectName } from '../core';
 import type { CardRecord, RecraftSettings, UnregisteredCard } from '../core';
 import { extractCardProperties, readCardFrontmatter, readUnregisteredCard } from './frontmatter';
 import { isExcludedLinkPath, isExcludedVaultPath } from './paths';
@@ -183,6 +184,24 @@ function extractBodyTagsAndLinks(markdown: string): { tags: string[]; links: str
   return { tags: [...tagSet], links: [...linkSet] };
 }
 
+export function projectForNote(app: App, file: TFile): string {
+  return app.metadataCache.fileToLinktext(file, '', true);
+}
+
+function readProjects(app: App, file: TFile, raw: unknown, settings: RecraftSettings): string[] {
+  const names = new Map<string, string>();
+  for (const value of Array.isArray(raw) ? raw : [raw]) {
+    if (typeof value !== 'string') continue;
+    const name = projectName(value);
+    if (!name) continue;
+    const dest = value.trim().startsWith('[[') ? resolveInternalLink(app, name, file.path, settings.excludedFolders) : null;
+    if (dest === undefined) continue;
+    const label = dest ? projectForNote(app, dest) : name;
+    names.set(label.toLowerCase(), label);
+  }
+  return [...names.values()];
+}
+
 export function buildCardRecordFromFrontmatter(
   app: App,
   file: TFile,
@@ -229,6 +248,7 @@ export function buildCardRecordFromFrontmatter(
     tags: extractTags(frontmatter, inlineTags),
     links: outgoing.filter(target =>
       resolveInternalLink(app, target, file.path, settings.excludedFolders) !== undefined),
+    projects: readProjects(app, file, frontmatter?.[settings.projectField], settings),
     properties: extractCardProperties(frontmatter),
   };
 }

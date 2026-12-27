@@ -472,7 +472,7 @@ describe('plugin host', () => {
     active.mockReturnValue({ file });
     Object.assign(diskFm, { sr_status: 'rewrite', sr_note: 'keep' });
     expect(enroll(false)).toBe(true);
-    expect(notice).toHaveBeenCalledWith('该卡片处于待修订状态，请在待修订队列中完成修订恢复。');
+    expect(notice).toHaveBeenCalledWith('该卡片处于待改状态，请在待改队列中完成修订恢复。');
     expect(diskFm.sr_note).toBe('keep');
     expect(processFrontMatter).not.toHaveBeenCalled();
   });

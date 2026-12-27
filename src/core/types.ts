@@ -40,6 +40,7 @@ export interface CardRecord {
   readonly retentionOverride?: number;
   readonly questionOverride?: string;
   readonly tags: readonly string[];
+  readonly projects?: readonly string[];
   readonly links: readonly string[];
   /** Normalized scalar/list frontmatter, excluding scheduling fields (sr_*). */
   readonly properties?: Readonly<Record<string, string | readonly string[]>>;
@@ -68,6 +69,7 @@ export interface HeadingAliases {
 }
 
 export interface ScopeRule {
+  readonly projects?: readonly string[];
   readonly links?: readonly string[];
   readonly tags?: readonly string[];
   readonly pathPrefixes?: readonly string[];
@@ -84,13 +86,14 @@ export interface SavedScope {
 }
 
 export type AdHocScope =
+  | { readonly kind: 'project'; readonly project: string }
   | { readonly kind: 'all' }
   | { readonly kind: 'saved'; readonly scopeId: string }
   | { readonly kind: 'link'; readonly target: string }
   | { readonly kind: 'tag'; readonly tag: string };
 
 /** What groups the cards of a topic. */
-export type TopicOrigin = 'tag' | 'link' | 'custom';
+export type TopicOrigin = 'project' | 'tag' | 'link' | 'custom';
 
 export interface TopicSummary {
   readonly id: string;
@@ -203,6 +206,9 @@ export interface RecraftSettings {
   readonly newCardInterleaveRatio: number;
   readonly customWeights: readonly number[] | null;
   readonly headingAliases: HeadingAliases;
+  readonly projectField: string;
+  readonly currentProject: string;
+  readonly favorites: readonly string[];
   readonly savedScopes: readonly SavedScope[];
 }
 
@@ -239,5 +245,6 @@ export const DEFAULT_SETTINGS: RecraftSettings = {
   swipeRight: 'hint',
   browseSwipe: 'normal',
   headingAliases: DEFAULT_HEADING_ALIASES,
+  projectField: 'project', currentProject: '', favorites: [],
   savedScopes: [],
 };

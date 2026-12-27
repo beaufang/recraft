@@ -920,7 +920,8 @@ describe('card gallery and list', () => {
       input.value = 'other';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(tiles()).toHaveLength(0);
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0]?.textContent).toContain('Unique question');
     expect(root.querySelector('[role="status"]')?.textContent).toContain('正在搜索');
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 230)); });
     await flush();
@@ -929,6 +930,73 @@ describe('card gallery and list', () => {
     await act(() => button('筛选').click());
     await act(() => button('清除').click());
     expect(tiles()).toHaveLength(2);
+  });
+
+  it('searches answer text on demand, keeps it across tabs and gates the exact review snapshot', async () => {
+    const { props, readCardMarkdown } = fixture();
+    const cards = [card('A'), card('B'), card('C', { status: 'draft' }), card('D', { fsrs: review({ due: '2099-01-01' }) })];
+    readCardMarkdown.mockImplementation(async path => '# ' + path + '\n\n## 解析\n' + (path === 'B.md' ? 'other' : 'needle'));
+    await act(() => { render(<RecraftApp {...props} cards={cards} />, root); });
+    await act(() => button('浏览').click());
+    await act(() => button('筛选').click());
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    await act(() => {
+      root.querySelector<HTMLInputElement>('.recraft-fulltext input')!.click();
+      input.value = 'needle';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(root.querySelector('.recraft-quick-review')).toBeNull();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 240)); });
+    expect(tiles()).toHaveLength(3);
+    await act(() => button('复习 1 张').click());
+    await flush();
+    expect(root.querySelector('.recraft-question')?.textContent).toContain('A.md');
+    await act(() => root.querySelector<HTMLButtonElement>('[aria-label="本轮跳过，不评分"]')!.click());
+    expect(root.textContent).toContain('本轮已结束');
+    await act(() => button('返回').click());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 240)); });
+    expect(root.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('needle');
+    expect(tiles()).toHaveLength(3);
+    expect(props.host.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('tracks the keyboard cursor across single-card navigation, keeps answers and shows hints', async () => {
+    const { props } = fixture();
+    await act(() => { render(<BrowseView {...props} cards={[card('A'), card('B')]} home={vi.fn()} />, root); });
+    await flush();
+    await act(() => { key('j'); });
+    await act(() => { key(' '); });
+    expect(tiles()[0]?.textContent).toContain('secret');
+    await act(() => { key('Enter'); });
+    await flush();
+    expect(root.querySelector('.recraft-browse-head')).toBeNull();
+    await act(() => { key('h'); });
+    expect(root.querySelector('.recraft-hint')?.textContent).toContain('hint');
+    await act(() => root.querySelector<HTMLInputElement>('.recraft-keep input')!.click());
+    await act(() => { key('ArrowRight'); });
+    await flush();
+    expect(root.querySelector('.recraft-review .recraft-analysis')?.textContent).toContain('secret');
+    await act(() => { key('e'); });
+    expect(props.host.openCardForEdit).toHaveBeenCalledWith('B.md');
+    await act(() => { key('Escape'); });
+    expect(document.activeElement).toBe(tiles()[1]);
+    await act(() => { key('/'); });
+    expect(document.activeElement).toBe(root.querySelector('input[type=search]'));
+  });
+
+  it('batch changes only checked cards, with identity, status and note guards', async () => {
+    const { props } = fixture();
+    const cards = [card('A'), card('B', { status: 'rewrite', note: 'fix' }), card('C')];
+    await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    await act(() => button('列表').click());
+    for (const tile of tiles().slice(0, 2)) await act(() => tile.querySelector('input')!.click());
+    await act(() => button('暂缓').click());
+    await flush();
+    expect(vi.mocked(props.host.updateCardStatus).mock.calls).toEqual([
+      ['A.md', 'paused', undefined, { id: 'id-A', status: 'active', note: '' }],
+      ['B.md', 'paused', undefined, { id: 'id-B', status: 'rewrite', note: 'fix' }],
+    ]);
+    expect(props.host.submitReview).not.toHaveBeenCalled();
   });
 
   it('loads only the first batch of cards and avoids rereading when switching layouts', async () => {
@@ -953,6 +1021,8 @@ describe('card gallery and list', () => {
       ? { month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
     const cards = [card('Fresh', { createdAt: now.getTime() }), card('Old', { createdAt: january.getTime() })];
     await act(() => { render(<BrowseView {...props} cards={cards} home={vi.fn()} />, root); });
+    const sort = root.querySelector<HTMLSelectElement>('select[aria-label="排序依据"]')!;
+    await act(() => { sort.value = 'created'; sort.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(root.textContent).toContain('今天 ' + time);
     expect(root.textContent).toContain(date);
     await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="单卡浏览"]')!.click(); });

@@ -423,7 +423,10 @@
 
 /* The name gives only as much as it must; the menu keeps its place at the right edge. */
 .recraft-topic-head strong { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recraft-root .recraft-topic-head .recraft-topic-more { margin-left: auto; }
+.recraft-root .recraft-topic-head .recraft-star { margin-left: auto; color: var(--rc-muted); }
+.recraft-topic-head .recraft-star[aria-pressed="true"] svg { fill: currentColor; color: var(--rc-sage); }
+.recraft-current { color: var(--rc-sage); font-size: var(--rc-small); margin-bottom: 8px; }
+.recraft-current select { max-width: min(320px, 60%); text-overflow: ellipsis; }
 .recraft-topic-head .recraft-pill.is-paused {
   color: var(--rc-warn);
   background: var(--rc-warn-bg);

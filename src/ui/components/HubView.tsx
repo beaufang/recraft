@@ -3,7 +3,7 @@ import { Component } from 'obsidian';
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
-  buildReviewQueue, resolveCardPolicy, summarizeTopics, type AdHocScope, type SavedScope, type SessionBudget,
+  mirroredTopic, projectKey, projectName, buildReviewQueue, resolveCardPolicy, summarizeTopics, type AdHocScope, type SavedScope, type SessionBudget,
   type TopicSummary,
 } from '../../core';
 import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
@@ -36,20 +36,24 @@ export function WorkspaceHeader({ cards, tab, navigate, host, className }: Pick<
     ['browse', '浏览', 'book-open', 0],
     ['insights', '洞察', 'chart-no-axes-combined', 0],
     ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length],
-    ['rewrite', '待修订', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
+    ['rewrite', '待改', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
   ] as const;
   return <header class={'recraft-head recraft-row recraft-between' + (className ? ' ' + className : '')}>
     <nav class="recraft-row" aria-label="工作台">
       {tabs.map(([id, label, icon, count]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
         onClick={() => navigate(id)}><Icon name={icon} />{label}{count > 0 && <small>{count}</small>}</button>)}
     </nav>
-    <div class="recraft-row">
-      <button class="recraft-tool" aria-label="复制 AI 制卡规范" title="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
-        <Icon name="clipboard-copy" /><span>复制制卡规范</span>
-      </button>
-      <button class="recraft-outline" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>
-    </div>
+    <CreationTools host={host} />
   </header>;
+}
+
+export function CreationTools({ host }: Pick<WorkspaceProps, 'host'>) {
+  return <div class="recraft-row recraft-create-tools">
+    <button class="recraft-tool" aria-label="复制 AI 制卡规范" title="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
+      <Icon name="clipboard-copy" /><span>复制制卡规范</span>
+    </button>
+    <button class="recraft-outline" aria-label="新建卡片" onClick={() => host.createCard()}><Icon name="plus" /><span>新建卡片</span></button>
+  </div>;
 }
 
 export function HubView(props: Props) {
@@ -60,21 +64,23 @@ export function HubView(props: Props) {
   </main>;
 }
 
-const origins = { tag: '标签分组', link: '来源笔记', custom: '自定义范围' } as const;
+const origins = { project: '项目', tag: '标签分组', link: '来源笔记', custom: '自定义范围' } as const;
 
 function topicScope(topic: TopicSummary): AdHocScope {
   if (topic.kind === 'saved') return { kind: 'saved', scopeId: topic.id };
+  if (topic.kind === 'project') return { kind: 'project', project: topic.label };
   return topic.origin === 'link' ? { kind: 'link', target: topic.label } : { kind: 'tag', tag: topic.label };
 }
 
 function topicName(topic: TopicSummary): string {
-  if (topic.kind === 'saved') return topic.label;
+  if (topic.kind === 'saved' || topic.kind === 'project') return topic.label;
   return topic.origin === 'link' ? '[[' + topic.label + ']]' : '#' + topic.label;
 }
 
 /** A saved scope built on more than one thing writes each part the way it would be linked. */
 function scopeRuleParts(rule: SavedScope['rule']): string[] {
   return [
+    ...(rule.projects ?? []).map(name => '项目 · ' + name),
     ...(rule.links ?? []).map(link => '[[' + link + ']]'),
     ...(rule.tags ?? []).map(tag => '#' + tag),
     ...(rule.pathPrefixes ?? []),
@@ -117,15 +123,39 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
   const conflicted = conflicts.reduce((sum, group) => sum + group.cards.length, 0);
   const vacation = settings.vacationMode;
   const queue = buildReviewQueue(cards, { ...settings, vacationMode: false }, now);
-  const topics = summarizeTopics(cards, settings, now);
+  const topics = summarizeTopics(cards, settings, now, filter === 'tag');
   const { savedScopes } = settings;
   const ready = queue.items.length;
   const waiting = !ready && cards.some(card => !card.fsrsError && card.status === 'active' &&
     !resolveCardPolicy(card, settings).isPausedByScope &&
     (card.fsrs?.state === 'learning' || card.fsrs?.state === 'relearning'));
-  const visible = topics.filter(t => (filter === 'all' || (filter === 'saved' ? t.kind === 'saved' : t.origin === filter))
-    && t.label.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(b.kind === 'saved') - Number(a.kind === 'saved')
+  const favoriteKey = (topic: TopicSummary) => {
+    const saved = topic.kind === 'saved' && savedScopes.find(s => s.id === topic.id);
+    return (saved && mirroredTopic(saved.rule)?.key) || topic.kind + ':' + topic.id;
+  };
+  const favorite = (topic: TopicSummary) => settings.favorites.includes(favoriteKey(topic));
+  const current = projectName(settings.currentProject);
+  const projectNames = new Map<string, string>();
+  const projectTotals = new Map<string, number>();
+  const linkedProjects = new Set<string>();
+  const projectValue = (name: string) => linkedProjects.has(projectKey(name)) ? '[[' + name + ']]' : name;
+  if (current) projectNames.set(projectKey(current), current);
+  for (const card of cards) {
+    for (const name of card.projects ?? []) {
+      const key = projectKey(name);
+      projectNames.set(key, name);
+      if (card.links.some(link => projectKey(link) === key)) linkedProjects.add(key);
+      projectTotals.set(key, (projectTotals.get(key) ?? 0) + 1);
+    }
+  }
+  // A project link also participates in explicit link rules. Prefer the project tile in All.
+  const visible = topics.filter(t => {
+    if (!t.label.toLowerCase().includes(query.trim().toLowerCase())) return false;
+    if (filter === 'favorite') return favorite(t);
+    if (filter !== 'all') return t.origin === filter;
+    return t.kind !== 'link' || !projectTotals.has(projectKey(t.label)) || favorite(t);
+  })
+    .sort((a, b) => Number(favorite(b)) - Number(favorite(a)) || Number(b.kind === 'saved') - Number(a.kind === 'saved')
       || b.dueCount + b.newCount - a.dueCount - a.newCount);
   function toggleVacation() {
     void host.updateSettings({ vacationMode: !vacation, vacationStartedAt: vacation ? null : new Date().toISOString() });
@@ -192,7 +222,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
     </div>}
     <section>
       <div class="recraft-row recraft-between recraft-section-title">
-        <h2>按主题复习</h2>
+        <h2>复习范围</h2>
         <div class="recraft-row recraft-topic-tools">
           <label class="recraft-search">
             <Icon name="search" />
@@ -202,17 +232,30 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
           <button onClick={() => editScope()}><Icon name="plus" />新建范围</button>
         </div>
       </div>
-      {(topics.length > 6 || filter !== 'all') && <div class="recraft-row recraft-filters">
-        {([['all', '全部'], ['saved', '已保存'], ['link', '双链'], ['tag', '标签']] as const).map(([id, label]) =>
+      {projectNames.size > 0 && <label class="recraft-row recraft-current">
+        <Icon name="folder-check" />新卡关联
+        <select aria-label="当前项目" value={current ? projectKey(current) : ''} onChange={event => {
+          const name = projectNames.get(event.currentTarget.value);
+          void host.updateSettings({ currentProject: name ? projectValue(name) : '' });
+        }}>
+          <option value="">不关联项目</option>
+          {Array.from(projectNames, ([key, name]) => <option value={key} key={key}>{name}</option>)}
+        </select>
+      </label>}
+      {(topics.length > 0 || filter !== 'all') && <div class="recraft-row recraft-filters">
+        {([['all', '全部'], ['favorite', '收藏'], ['project', '项目'], ['link', '双链'], ['tag', '标签'], ['custom', '自定义']] as const).map(([id, label]) =>
           <button key={id} aria-pressed={id === filter} onClick={() => { setFilter(id); setExpanded(false); }}>{label}</button>)}
       </div>}
-      {!visible.length && <p class="recraft-muted">{topics.length ? '没有匹配的主题。' : '卡片里的双链和标签会自动汇集在这里。'}</p>}
+      {!visible.length && <p class="recraft-muted">{topics.length ? '没有匹配的主题。' : '卡片里的项目、双链和标签会自动汇集在这里。'}</p>}
       <div class="recraft-topics">
         {visible.slice(0, expanded || query ? undefined : 6).map(topic => {
           const saved = topic.kind === 'saved' ? savedScopes.find(item => item.id === topic.id) : undefined;
+          const project = topic.origin === 'project' ? projectName(saved?.rule.projects?.[0] ?? topic.label) : '';
+          const key = favoriteKey(topic);
+          const starred = favorite(topic);
           const due = topic.dueCount + topic.newCount;
           const browse = () => navigate('browse', {
-            topic: topic.kind + ':' + (saved ? topic.id : topic.label), status: 'active',
+            topic: topic.kind + ':' + (saved ? topic.id : topic.label), ...(!project ? { status: 'active' as const } : {}),
           });
           const setPaused = (paused: boolean) => replace(savedScopes.map(item =>
             item.id === topic.id ? { ...item, paused } : item));
@@ -223,10 +266,19 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
             <div class="recraft-topic-head">
               <strong title={source}>{bareName(topic.label)}</strong>
               {topic.paused && <span class="recraft-pill is-paused">已暂停</span>}
+              <button class="recraft-star" aria-pressed={starred} aria-label={(starred ? '取消收藏' : '收藏') + topic.label}
+                onClick={() => void host.updateSettings({ favorites: starred
+                  ? settings.favorites.filter(value => value !== key) : [...settings.favorites, key] })}>
+                <Icon name="star" />
+              </button>
               <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
                 onClick={event => showMenu(event.currentTarget, event, [
                   // Browsing is one step away whenever the face of the card offers a start instead.
                   { title: '浏览卡片', icon: 'book-open', onClick: browse },
+                  ...(project && projectKey(project) !== projectKey(current) ? [{
+                    title: '设为当前项目', icon: 'folder-check',
+                    onClick: () => void host.updateSettings({ currentProject: projectValue(project) }),
+                  }] : []),
                   ...(saved ? [
                     { title: topic.paused ? '恢复范围' : '暂停范围', icon: topic.paused ? 'play' : 'pause',
                       onClick: () => setPaused(!topic.paused) },
@@ -236,7 +288,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                     title: '保存为复习范围', icon: 'bookmark-plus',
                     onClick: () => replace([...savedScopes, {
                       id: createScopeId(), name: topicName(topic),
-                      rule: topic.origin === 'link' ? { links: [topic.label] } : { tags: [topic.label] },
+                      rule: project ? { projects: [project] } : topic.origin === 'link' ? { links: [topic.label] } : { tags: [topic.label] },
                       priority: 'normal', paused: false,
                     }]),
                   }]),
@@ -252,7 +304,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                 <button onClick={() => setDeleting(undefined)}>取消</button>
               </> : <>
                 <p class="recraft-topic-stat"><b class={due ? 'is-due' : undefined}>{due}</b> 张待复习
-                  <span class="recraft-topic-total">共 {topic.activeCount} 张</span></p>
+                  <span class="recraft-topic-total">共 {project ? projectTotals.get(projectKey(project)) ?? 0 : topic.activeCount} 张</span></p>
                 {/* One action, whichever the state calls for: a due topic starts, everything else browses. */}
                 {!vacation && topic.paused
                   ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>恢复复习<Icon name="arrow-right" /></button>

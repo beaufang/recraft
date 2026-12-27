@@ -1,8 +1,8 @@
-import { useLayoutEffect, useState } from 'preact/hooks';
-import type { SavedScope } from '../core';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { projectScope, type SavedScope } from '../core';
 import type { BrowseFilter, NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
 import { InsightsView } from './components/InsightsView';
-import { BrowseView } from './components/BrowseView';
+import { BrowseView, type BrowseMemory } from './components/BrowseView';
 import { HubView } from './components/HubView';
 import { IdentityPanel } from './components/IdentityPanel';
 import { DraftTriageView } from './components/DraftTriageView';
@@ -21,20 +21,30 @@ const globalSession: SessionOptions = { scope: { kind: 'all' }, label: '全局�
 export function App(props: AppProps) {
   const [tab, setTab] = useState<WorkspaceTab>('hub');
   const [session, setSession] = useState(globalSession);
-  const [filter, setFilter] = useState<BrowseFilter>();
+  const browser = useRef<BrowseMemory>({});
+  const [visit, setVisit] = useState(0);
   const [panel, setPanel] = useState<Panel>();
   const close = () => setPanel(undefined);
   function navigate(next: WorkspaceTab, initialFilter?: BrowseFilter) {
-    setFilter(initialFilter);
+    if (initialFilter) {
+      browser.current = { ...initialFilter, filtering: !initialFilter.topic?.startsWith('project:') };
+      setVisit(value => value + 1);
+    }
     close();
     setTab(next);
   }
   const { navigationRequest, settings, host } = props;
   useLayoutEffect(() => {
     if (!navigationRequest) return;
+    const { project } = navigationRequest;
+    if (project && navigationRequest.tab === 'browse') {
+      navigate('browse', { topic: 'project:' + project });
+      return;
+    }
     if (navigationRequest.tab === 'review') {
-      if (tab === 'review') return;
-      setSession(globalSession);
+      if (tab === 'review' && !project) return;
+      setVisit(value => value + 1);
+      setSession(project ? { ...globalSession, scope: projectScope(project, settings.savedScopes), label: project } : globalSession);
     }
     navigate(navigationRequest.tab);
     if (navigationRequest.panel) setPanel({ kind: navigationRequest.panel });
@@ -49,8 +59,9 @@ export function App(props: AppProps) {
 
   return <div class="recraft-root">
     {tab === 'review'
-      ? <ReviewSessionView {...props} options={session} home={() => navigate('hub')} />
-      : tab === 'browse' ? <BrowseView {...props} initialFilter={filter} home={() => navigate('hub')} navigate={navigate} />
+      ? <ReviewSessionView key={visit} {...props} options={session} home={() => navigate(session.selection ? 'browse' : 'hub')} />
+      : tab === 'browse' ? <BrowseView key={visit} {...props} memory={browser.current}
+        start={options => { setSession(options); navigate('review'); }} home={() => navigate('hub')} navigate={navigate} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
         editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}

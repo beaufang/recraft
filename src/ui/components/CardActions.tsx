@@ -1,0 +1,33 @@
+import { useState } from 'preact/hooks';
+import type { CardRecord, CardStatus } from '../../core';
+import type { RecraftViewHost } from '../host';
+import { showMenu } from '../menu';
+import { Icon } from './Icon';
+
+export const statuses = { active: '复习中', draft: '草稿', paused: '暂缓', rewrite: '待改', graduated: '已毕业' };
+export const transitions = [
+  ['rewrite', '标待改', 'pencil-line'], ['paused', '暂缓', 'pause'], ['graduated', '毕业', 'archive'],
+] as const;
+
+export function changeStatus(host: RecraftViewHost, card: CardRecord, status: CardStatus) {
+  return host.updateCardStatus(card.path, status, undefined, {
+    id: card.id, status: card.status, note: card.note ?? '',
+  });
+}
+
+export function CardActions({ card, host, ready }: { card: CardRecord; host: RecraftViewHost; ready: boolean }) {
+  const [busy, setBusy] = useState(false);
+  function change(status: CardStatus) {
+    if (busy) return;
+    setBusy(true);
+    void changeStatus(host, card, status).finally(() => setBusy(false));
+  }
+  return <button disabled={busy} aria-label="更多操作" onClick={event => showMenu(event.currentTarget, event, [
+    ...(card.status !== 'active' && ready ? [{ title: card.status === 'draft' ? '启用' : '恢复复习',
+      icon: 'play', onClick: () => change('active') }] : []),
+    ...transitions.filter(([status]) => status !== card.status)
+      .map(([status, title, icon]) => ({ title, icon, onClick: () => change(status) })),
+    { title: '编辑原卡', icon: 'square-pen', onClick: () => void host.openCardForEdit(card.path) },
+    { title: '查看原文', icon: 'file-text', onClick: () => void host.openOriginal(card.path) },
+  ])}><Icon name="ellipsis" /></button>;
+}

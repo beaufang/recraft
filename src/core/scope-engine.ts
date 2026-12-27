@@ -8,6 +8,24 @@ export function linkTarget(raw: string): string {
     .trim().replace(/\\/g, '/').replace(/\.md$/i, '');
 }
 
+export function projectName(raw: string): string {
+  const value = raw.trim();
+  return value.startsWith('[[') ? linkTarget(value) : value;
+}
+
+export function projectKey(raw: string): string {
+  return 'project:' + projectName(raw).toLowerCase();
+}
+
+export function projectScope(project: string, scopes: readonly SavedScope[]): AdHocScope {
+  const saved = scopes.find(scope => mirroredTopic(scope.rule)?.key === projectKey(project));
+  return saved ? { kind: 'saved', scopeId: saved.id } : { kind: 'project', project };
+}
+
+function matchesProject(card: CardRecord, name: string): boolean {
+  return !!projectName(name) && !!card.projects?.some(value => projectKey(value) === projectKey(name));
+}
+
 export function tagName(raw: string): string {
   return raw.trim().replace(/^#/, '').replace(/\/+$/, '');
 }
@@ -38,6 +56,7 @@ function normalizePathSegment(raw: string): string {
 }
 
 export function matchesScopeRule(card: CardRecord, rule: ScopeRule): boolean {
+  if (rule.projects?.length && !rule.projects.some(name => matchesProject(card, name))) return false;
   if (rule.links?.length && !rule.links.some(link => matchesLink(card, link))) return false;
   if (rule.tags?.length && !rule.tags.some(tag => matchesTag(card, tag))) return false;
   if (rule.pathPrefixes?.length) {
@@ -64,6 +83,7 @@ export function matchesAdHocScope(
   savedScopes: readonly SavedScope[],
 ): boolean {
   switch (scope.kind) {
+    case 'project': return matchesProject(card, scope.project);
     case 'all': return true;
     case 'saved': return savedScopes.some(s => s.id === scope.scopeId && matchesScopeRule(card, s.rule));
     case 'link': return matchesLink(card, scope.target);
@@ -76,7 +96,7 @@ export const FOCUS_WEIGHT: Readonly<Record<FocusPriority, number>> = {
 };
 
 export function hasFilters(rule: ScopeRule): boolean {
-  return !!(rule.links?.length || rule.tags?.length || rule.pathPrefixes?.length
+  return !!(rule.projects?.length || rule.links?.length || rule.tags?.length || rule.pathPrefixes?.length
     || Object.keys(rule.properties ?? {}).length);
 }
 
@@ -123,7 +143,7 @@ interface Tally {
   members: Set<string>;
 }
 
-type Discovered = Tally & { kind: 'link' | 'tag'; id: string; label?: string };
+type Discovered = Tally & { kind: 'link' | 'tag' | 'project'; id: string; label?: string };
 
 function tally(): Tally {
   return { activeCount: 0, dueCount: 0, newCount: 0, members: new Set() };
@@ -131,11 +151,12 @@ function tally(): Tally {
 
 /** A saved scope built on exactly one tag or note stands in for that topic instead of duplicating it. */
 export function mirroredTopic(rule: ScopeRule): { origin: TopicOrigin; key: string } | undefined {
-  const present = (['links', 'tags', 'pathPrefixes'] as const).filter(key => rule[key]?.length);
+  const present = (['projects', 'links', 'tags', 'pathPrefixes'] as const).filter(key => rule[key]?.length);
   if (Object.keys(rule.properties ?? {}).length || present.length !== 1) return undefined;
   const key = present[0]!;
   const values = rule[key]!;
   if (values.length !== 1) return undefined;
+  if (key === 'projects') return { origin: 'project', key: projectKey(values[0]!) };
   if (key === 'tags') return { origin: 'tag', key: 'tag:' + tagName(values[0]!).toLowerCase() };
   return key === 'links' ? { origin: 'link', key: 'link:' + linkTarget(values[0]!).toLowerCase() } : undefined;
 }
@@ -154,6 +175,7 @@ export function summarizeTopics(
   cards: readonly CardRecord[],
   settings: RecraftSettings,
   now: Date,
+  showAllTags = false,
 ): TopicSummary[] {
   const saved = settings.savedScopes.map(scope => {
     const mirror = mirroredTopic(scope.rule);
@@ -167,6 +189,10 @@ export function summarizeTopics(
   const discovered = new Map<string, Discovered>();
 
   for (const card of cards) {
+    for (const name of card.projects ?? []) {
+      const key = projectKey(name);
+      if (!discovered.has(key)) discovered.set(key, { kind: 'project', id: name.toLowerCase(), label: name, ...tally() });
+    }
     if (card.fsrsError || card.status !== 'active') continue;
     const isNew = !card.fsrs || card.fsrs.state === 'new';
     const due = !isNew && isCardDue(card.fsrs, now, settings.dayRolloverHour);
@@ -182,7 +208,7 @@ export function summarizeTopics(
     });
 
     const seen = new Set<string>();
-    function discover(kind: 'link' | 'tag', value: string, observed: boolean): void {
+    function discover(kind: 'link' | 'tag' | 'project', value: string, observed: boolean): void {
       if (!value) return;
       const id = value.toLowerCase();
       const key = kind + ':' + id;
@@ -195,6 +221,7 @@ export function summarizeTopics(
       if (!seen.has(key)) count(topic);
       seen.add(key);
     }
+    for (const name of card.projects ?? []) discover('project', name, true);
     for (const raw of card.links) {
       const path = linkTarget(raw);
       discover('link', path, true);
@@ -209,6 +236,7 @@ export function summarizeTopics(
     }
   }
 
+  const projects: Discovered[] = [];
   const notes: Discovered[] = [];
   const tags: Discovered[] = [];
   // Tag labels shown as chips on the note topic that already holds all of their cards.
@@ -217,6 +245,10 @@ export function summarizeTopics(
     if (!topic.label) continue;
     // A saved scope already represents this tag or note.
     if (saved.some(scope => scope.mirrorKey === topic.kind + ':' + topic.id)) continue;
+    if (topic.kind === 'project') {
+      projects.push(topic);
+      continue;
+    }
     if (topic.kind === 'link') {
       notes.push(topic);
       continue;
@@ -225,12 +257,16 @@ export function summarizeTopics(
     const host = [...notes, ...saved.filter(scope => scope.origin === 'link')]
       .filter(note => contains(note.members, topic.members))
       .sort((a, b) => a.members.size - b.members.size)[0];
-    if (host) merged.set(host.id, [...(merged.get(host.id) ?? []), topic.label]);
+    if (host && !showAllTags && !settings.favorites.includes('tag:' + topic.id)) merged.set(host.id, [...(merged.get(host.id) ?? []), topic.label]);
     else tags.push(topic);
   }
   const chips = (id: string) => (merged.has(id) ? { mergedTags: merged.get(id) } : {});
   const topics: TopicSummary[] = [
     ...saved.map(({ mirrorKey: _mirrorKey, members: _members, ...scope }) => ({ ...scope, ...chips(scope.id) })),
+    ...projects.map(project => ({
+      ...withoutMembers(project), label: project.label!, kind: 'project' as const, origin: 'project' as const,
+      priority: 'normal' as const, paused: false,
+    })),
     ...notes.map(note => ({
       ...withoutMembers(note), label: note.label!, kind: 'link' as const, origin: 'link' as const,
       priority: 'normal' as const, paused: false, ...chips(note.id),

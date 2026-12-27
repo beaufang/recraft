@@ -65,6 +65,13 @@ function seed(token) {
   note('Index', 'draft', '索引顺序有什么影响？', '决定有序前缀。', '数据库');
   note('Budget', 'rewrite', '如何分配超时预算？', '扣除已用时间。', '可靠性', 'sr_note: 补充案例');
   note('Archive', 'graduated', '何时可以归档？', '确认已经内化。', '归档');
+  if (feature === 'projects') {
+    writeFileSync(join(vault, 'Plan.md'), '# Plan\n');
+    for (const [name, value] of [['Retry', '["[[Plan]]", "Practice"]'], ['Index', 'Plan'], ['Budget', 'Plan B']]) {
+      const file = noteFile(name);
+      writeFileSync(file, read(file).replace('sr_status:', 'project: ' + value + '\nsr_status:'));
+    }
+  }
   const logs = join(plugin, 'logs');
   mkdirSync(logs);
   const today = new Date();
@@ -181,7 +188,8 @@ async function doctor() {
     'files:app.vault.getMarkdownFiles().map(f=>f.path).sort(), modal:!!document.querySelector(".modal-container") })');
   assert(status.ready && !status.modal, 'Workspace not ready, or a dialog is blocking input');
   assert.equal(status.version, manifest.version);
-  for (const cmd of ['open-workspace','start-review','review-drafts','create-card','learning-insights','browse-cards','open-rewrite-queue']) {
+  for (const cmd of ['open-workspace','start-review','review-drafts','create-card','learning-insights','browse-cards','open-rewrite-queue',
+    'project-create','project-current','project-browse','project-review']) {
     assert(status.commands.includes('recraft:' + cmd), 'Missing command: ' + cmd);
   }
   for (const name of ['Archive','Budget','Retry','Index']) assert(status.files.includes('Cards/' + name + '.md'));
@@ -353,8 +361,97 @@ const journeys = {
     await see('topic: active cards only',count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
     await snapshot('08-topic');
     await returnFromBrowse();
-    await command('Browse cards without scheduling'); await gallery();
+    await command('Browse cards without scheduling');
+    await see('topic retained across tabs', count('.recraft-tile') + '===1 && ' + contains('.recraft-chips','可靠性'));
+    await click('.recraft-clear','清除全部'); await gallery();
     await snapshot('09-command');
+    await key('/','Slash',191);
+    await see('keyboard search', visible('.recraft-browser input[type=search]:focus'));
+    await type('有序前缀');
+    await see('answers excluded by default', contains('.recraft-empty','没有符合条件的卡片'));
+    await click('.recraft-fulltext input');
+    await see('full text search', count('.recraft-tile') + '===1 && ' + contains('.recraft-tile','索引顺序'));
+    await snapshot('10-full-text');
+    await click('.recraft-clear','清除全部'); await gallery();
+    await click('.recraft-filter-toggle');
+    await key('j','KeyJ',74);
+    await see('cursor on first card', visible('.recraft-tile:focus'));
+    await key('Enter','Enter',13);
+    await see('single card', visible('.recraft-single-head'));
+    await click('.recraft-keep input');
+    await key('ArrowRight','ArrowRight',39);
+    await see('second card stays open', contains('.recraft-counter','2 / 4') + ' && ' + visible('.is-browsing .recraft-analysis'));
+    await key('h','KeyH',72);
+    await see('hint',contains('.recraft-hint','请求的时序'));
+    await click('.is-browsing button','来源与记忆状态');
+    await see('memory details',visible('.is-browsing .recraft-facts'));
+    await snapshot('11-reading');
+    await key('Escape','Escape',27);
+    await see('restore cursor', visible('.recraft-tile:nth-child(2):focus'));
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 728, height: 820, deviceScaleFactor: 1, mobile: false });
+    await see('narrow browser',element('.recraft-browser') + '.clientWidth < 500');
+    await snapshot('12-narrow');
+    await click('.recraft-layout button','列表');
+    await see('compact status', visible('.recraft-tile .recraft-status'));
+    await snapshot('13-narrow-list');
+    await cdp('Emulation.clearDeviceMetricsOverride');
+  },
+  async projects() {
+    async function openPlan() {
+      await key('o','KeyO',79,2);
+      await see('quick switcher', visible('.prompt-input:focus'));
+      await type('Plan');
+      await see('project note selected', contains('.suggestion-item.is-selected','Plan'));
+      await key('Enter','Enter',13);
+      await see('Plan active', 'app.workspace.getActiveFile()?.path==="Plan.md"');
+    }
+    await click('.recraft-filters button','项目');
+    await click('[aria-label="收藏Plan"]');
+    await see('favorite project', visible('[aria-label="取消收藏Plan"]'));
+    await snapshot('01-projects');
+    await openPlan();
+    await command('Set current note as project');
+    await wait('current project stored', () => existsSync(join(plugin, 'data.json')) &&
+      JSON.parse(read(join(plugin, 'data.json'))).currentProject === '[[Plan]]');
+    await command('Browse cards for this project');
+    await see('project only',count('.recraft-tile') + '===2 && ' + contains('.recraft-chips','Plan')
+      + ' && ' + contains('.recraft-gallery',question) + ' && ' + contains('.recraft-gallery','索引顺序'));
+    await snapshot('02-scope');
+    await click('.recraft-quick-review');
+    await front();
+    await snapshot('03-filtered');
+    await click('.recraft-topbar [aria-label="返回"]');
+    await see('return to same project',count('.recraft-tile') + '===2 && ' + contains('.recraft-chips','Plan'));
+    await click('.recraft-layout button','列表');
+    await click('[aria-label="选择 Index"]');
+    await click('[aria-label="选择 Retry"]');
+    await snapshot('04-selected');
+    await click('.recraft-batch button','暂缓');
+    await see('both deferred',count('.recraft-tile .is-paused') + '===2');
+    await snapshot('05-deferred');
+    await click('.recraft-tile:has([aria-label="选择 Retry"]) button[aria-label="更多操作"]');
+    await click('.menu-item','恢复复习');
+    await see('one resumed',count('.recraft-tile .is-active') + '===1');
+    await openPlan();
+    await command('Review cards for this project');
+    await front();
+    await snapshot('06-project-review');
+    await openPlan();
+    await command('Create flashcard for this project');
+    await see('native editor', 'app.workspace.getActiveFile()?.path.startsWith("Cards/闪卡 ")');
+    await snapshot('07-created');
+    const created = readdirSync(join(vault,'Cards')).find(name=>name.startsWith('闪卡 '));
+    const note = read(join(vault,'Cards', created));
+    assert.match(note,/project:\s+- "\[\[Plan\]\]"/);
+    assert.match(note,/sr_status: draft/);
+    assert.match(read(noteFile('Index')), /sr_status: paused/);
+    assert.match(read(noteFile('Retry')), /sr_status: active/);
+    assert(read(noteFile('Retry')).includes(answer));
+    assert(read(noteFile('Index')).includes('决定有序前缀'));
+    const settings = JSON.parse(read(join(plugin,'data.json')));
+    assert.deepEqual(settings.favorites, ['project:plan']);
+    assert(!('query' in settings));
+    json(join(evidence, 'projects.json'), { note, retry: read(noteFile('Retry')), index: read(noteFile('Index')) });
   },
   async review() {
     await click('.recraft-start .mod-cta','开始复习');
@@ -427,13 +524,13 @@ const journeys = {
   },
   async rewrite() {
     const pending = () => see('revision note',contains('.recraft-item','补充案例'));
-    await nav('待修订'); await pending();
+    await nav('待改'); await pending();
     await snapshot('01-note');
     await nav('复习'); await hub();
     await command('Open revision queue'); await pending();
     await snapshot('02-command');
     await click('.recraft-item button','修订完成');
-    await see('queue empty',contains('.recraft-empty','目前没有待修订的卡片'));
+    await see('queue empty',contains('.recraft-empty','目前没有待改的卡片'));
     await snapshot('03-complete');
     const body = read(noteFile('Budget'));
     assert.match(body,/^sr_status: active\s*$/m);
@@ -466,7 +563,13 @@ async function run(feature) {
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k]).sort();
     record('disk-check', { feature, changed });
     const expected = { drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
-    if (feature === 'review') {
+    if (feature === 'projects') {
+      const newNote = changed.filter(name=>/^Cards\/闪卡 .*\.md$/.test(name));
+      assert.equal(newNote.length, 1);
+      const required = ['.obsidian/plugins/recraft/data.json','Cards/Index.md',...newNote];
+      if (changed.includes('Cards/Retry.md')) required.push('Cards/Retry.md');
+      assert.deepEqual(changed, required.sort());
+    } else if (feature === 'review') {
       assert.equal(changed.length, 2);
       assert.match(changed[0], /^\.obsidian\/plugins\/recraft\/logs\/dev-[\w-]+\.jsonl$/);
       assert.equal(changed[1], 'Cards/Retry.md');

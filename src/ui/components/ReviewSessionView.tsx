@@ -43,7 +43,9 @@ function LeechQuestion({ props, card }: { props: WorkspaceProps; card: CardRecor
 }
 
 export function ReviewSessionView(props: Props) {
-  const { cards, settings, host, home, options } = props;
+  const { settings, host, home, options } = props;
+  const cards = useMemo(() => options.selection
+    ? props.cards.filter(card => options.selection?.get(card.path) === card.id) : props.cards, [props.cards, options.selection]);
   const { scope } = options;
   const [start] = useState(() => new Date());
   const [now, setNow] = useState(start);
@@ -256,7 +258,7 @@ export function ReviewSessionView(props: Props) {
             <p class="recraft-muted">通常是因为问题太宽或答案太长，换个问法往往比硬背有效。</p>
             <div class="recraft-row recraft-milestone-actions">
               <button class="mod-cta" disabled={busy} aria-keyshortcuts="R" onClick={moveToRewrite}>
-                <Icon name="pencil-line" />转入待修订<kbd>R</kbd>
+                <Icon name="pencil-line" />转入待改<kbd>R</kbd>
               </button>
               <button class="recraft-outline" disabled={busy} aria-keyshortcuts="Enter Space" onClick={() => setLeech(undefined)}>
                 继续复习<kbd>Enter</kbd>

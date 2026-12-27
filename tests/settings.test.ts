@@ -28,6 +28,7 @@ describe('mergeSettings', () => {
       headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
     });
     expect(settings).toEqual({
+      projectField: 'project', currentProject: '', favorites: [],
       swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null,
       cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,
       excludedFolders: ['Secret'], defaultCardFolder: 'My cards', desiredRetention: 0.97,

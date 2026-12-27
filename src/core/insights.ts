@@ -1,5 +1,5 @@
 import { getStudyDayStart } from './fsrs-scheduler';
-import { linkTarget, mirroredTopic, resolveCardPolicy, tagName } from './scope-engine';
+import { projectKey, linkTarget, mirroredTopic, resolveCardPolicy, tagName } from './scope-engine';
 import type { CardRecord, RecraftSettings, ReviewLogEntry } from './types';
 
 export const MIN_RECALL_SAMPLE = 20;
@@ -64,6 +64,7 @@ export function indexHistory(cards: readonly CardRecord[], entries: readonly Rev
       group.ids.add(id);
     }
     for (const id of policy.matchedScopeIds) add('saved:' + id, savedNames.get(id)!, card.id);
+    for (const name of card.projects ?? []) add(projectKey(name), '项目 · ' + name, card.id);
     for (const raw of card.tags) {
       let tag = tagName(raw);
       while (tag) {

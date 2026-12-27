@@ -13,6 +13,7 @@ export interface BrowseFilter {
 }
 
 export interface NavigationRequest {
+  project?: string;
   tab: WorkspaceTab;
   panel?: 'scope' | 'reschedule';
 }
@@ -75,6 +76,7 @@ export interface WorkspaceProps {
 }
 
 export interface SessionOptions {
+  selection?: ReadonlyMap<string, string>;
   scope: AdHocScope;
   label: string;
   budget: SessionBudget;

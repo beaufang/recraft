@@ -10,7 +10,7 @@ export function createScopeId(): string {
     Math.floor(Math.random() * 16).toString(16)).join('');
 }
 
-export function parseScopeFields(links: string, tags: string, paths: string, properties: string): ScopeRule {
+export function parseScopeFields(links: string, tags: string, paths: string, properties: string, projects = ''): ScopeRule {
   const values = (text: string) => text.split(/[,，\n]/).map(item => item.trim()).filter(Boolean);
   const entries = properties.split(/\r?\n/).filter(line => line.trim()).map(line => {
     const separator = line.indexOf('=');
@@ -20,6 +20,7 @@ export function parseScopeFields(links: string, tags: string, paths: string, pro
     return [key, value] as const;
   });
   return {
+    ...(projects.trim() ? { projects: values(projects) } : {}),
     links: values(links), tags: values(tags), pathPrefixes: values(paths),
     properties: Object.fromEntries(entries),
   };

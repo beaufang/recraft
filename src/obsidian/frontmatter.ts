@@ -254,10 +254,11 @@ export async function writeCardStatus(
       throw new CardConflictError('Card note changed.');
     }
     fm[SR_KEYS.status] = status;
-    if (status === 'rewrite' && note && note.trim().length > 0) {
-      fm[SR_KEYS.note] = note.trim();
-    } else if (status === 'active') {
+    // Omitted notes are preserved. Undo can explicitly restore the previous note, including an empty one.
+    if (status === 'active' || note?.trim() === '') {
       delete fm[SR_KEYS.note];
+    } else if (note !== undefined) {
+      fm[SR_KEYS.note] = note.trim();
     }
     // Null when the note still has no identity; the caller decides whether that is an error.
     written = readCardFrontmatter(fm);

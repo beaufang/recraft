@@ -26,6 +26,7 @@
   --rc-gutter: clamp(16px, 4cqi, 44px);
   --rc-radius: 10px;
   --rc-column: 680px;
+  --rc-shell: min(1080px, 100% - 2 * var(--rc-gutter));
   --rc-small: var(--font-ui-small, 13px);
   --rc-body: var(--font-ui-medium, 15px);
 }

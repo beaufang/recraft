@@ -13,6 +13,7 @@ import { CardAnswer, CardGallery } from './CardGallery';
 import { buckets, sortNames, useBrowseCards, type SortField } from './useBrowseCards';
 import { CardActions, statuses } from './CardActions';
 import { ContextFacts } from './ContextFacts';
+import { EmptyState } from './EmptyState';
 
 export interface BrowseMemory {
   matches?: ReadonlySet<string>;
@@ -213,23 +214,25 @@ export function BrowseView(props: WorkspaceProps & {
         </div>
         <label class="recraft-row recraft-fulltext"><input type="checkbox" checked={fullText}
           onChange={e => setFullText(e.currentTarget.checked)} />搜索答案和提示</label>
-      </div>}
-      {(chips.length > 0 || searching) && <div class="recraft-row recraft-chips">
-        {chips.map(chip => <button title={chip.label} onClick={chip.remove}><span>{chip.label}</span><Icon name="x" /></button>)}
         {chips.length > 0 && <button class="recraft-clear" onClick={clearFilters}>清除全部</button>}
+      </div>}
+      {((!filtering && chips.length > 0) || searching) && <div class="recraft-row recraft-chips">
+        {!filtering && chips.map(chip => <button title={chip.label} onClick={chip.remove}><span>{chip.label}</span><Icon name="x" /></button>)}
+        {!filtering && chips.length > 0 && <button class="recraft-clear" onClick={clearFilters}>清除全部</button>}
         {searching && <span role="status">正在搜索…</span>}
       </div>}
     </header>}
-    {current && <CardGallery {...props} now={now} list={list} sort={sort} order={order} descending={descending}
+    <CardGallery {...props} now={now} list={list} sort={sort} order={order} descending={descending}
       cursor={path} focus={setPath} searching={searching} review={review} eligible={props.start ? eligible.length : 0}
-      hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />}
+      hidden={single} layout={layout} open={selected => { setPath(selected); setSingle(true); }} />
     {current ? single && <BrowseCard key={current.path} {...props} keep={keep} setKeep={setKeep}
       card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} back={() => setSingle(false)} />
-      : !searching && <section class="recraft-empty">
-        <h2>{cards.length ? '没有符合条件的卡片' : '还没有卡片'}</h2>
+      : !searching && <EmptyState icon={cards.length ? 'search-x' : 'layers'}
+        title={cards.length ? '没有符合条件的卡片' : '还没有卡片'}
+        description={cards.length ? '试试调整搜索词或清除当前筛选条件。' : '新建一张闪卡，或在笔记中划词创建卡片。'}>
         {cards.length > 0 && <button class="mod-cta" onClick={clearFilters}>查看全部卡片</button>}
-        <button onClick={home}>返回</button>
-      </section>}
+        <button class="recraft-outline" onClick={home}>返回</button>
+      </EmptyState>}
   </main>;
 }
 
@@ -265,11 +268,16 @@ function BrowseCard(props: WorkspaceProps & {
 
   return <>
     <header class="recraft-row recraft-topbar recraft-single-head">
-      <button onClick={props.back} aria-label="返回列表"><Icon name="arrow-left" />返回列表</button>
+      <button onClick={props.back} aria-label="返回列表"><Icon name="arrow-left" /><span>返回列表</span></button>
       <span class="recraft-counter" aria-live="polite">{index + 1} / {count}</span>
       <div class="recraft-row">
-        <button onClick={edit} aria-label="编辑原卡"><Icon name="square-pen" /><span>编辑</span><kbd>E</kbd></button>
-        <CardActions card={card} host={props.host} ready={!!parsed && !parsed.questionFromTitle} />
+        <button aria-keyshortcuts="O" aria-label="查看原文" title="查看原文 (O)" onClick={props.openOriginal}>
+          <Icon name="file-text" /><span>查看原文</span><kbd>O</kbd>
+        </button>
+        <button onClick={edit} aria-label="编辑原卡" title="编辑原卡 (E)">
+          <Icon name="square-pen" /><span>编辑</span><kbd>E</kbd>
+        </button>
+        <CardActions card={card} host={props.host} ready={!!parsed && !parsed.questionFromTitle} exclude={['edit', 'original']} />
       </div>
     </header>
     <div class={'recraft-review is-browsing ' + (revealed ? 'is-revealed' : 'is-recalling')}>
@@ -284,15 +292,12 @@ function BrowseCard(props: WorkspaceProps & {
             props.setKeep(e.currentTarget.checked);
             if (e.currentTarget.checked) setRevealed(true);
           }} />保持展开</label>
-          <button class="recraft-outline recraft-original" aria-keyshortcuts="O" onClick={props.openOriginal}>
-            <Icon name="file-text" />查看原文<kbd>O</kbd>
-          </button>
         </div>
         {parsed ? <>
           <MarkdownBlock {...block} markdown={parsed.question} className="recraft-question" />
-          {parsed.hint && <button class="recraft-outline recraft-browse-hint-btn" aria-pressed={hint} aria-expanded={hint}
+          {parsed.hint && (!revealed || hint) && <button class="recraft-outline recraft-browse-hint-btn" aria-pressed={hint} aria-expanded={hint}
             onClick={() => setHint(!hint)}>
-            <Icon name="lightbulb" />{hint ? '收起提示' : '显示提示'}<kbd>H</kbd></button>}
+            <Icon name="lightbulb" />{hint ? '收起提示' : '看提示'}<kbd>H</kbd></button>}
           {parsed.hint && hint && <div class="recraft-hint">
             <Icon name="lightbulb" /><MarkdownBlock {...block} markdown={parsed.hint} />
           </div>}

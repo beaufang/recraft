@@ -32,16 +32,16 @@ export function WorkspaceHeader({ cards, tab, navigate, host, className }: Pick<
   className?: string;
 }) {
   const tabs = [
-    ['hub', '复习', 'layers', 0],
-    ['browse', '浏览', 'book-open', 0],
-    ['insights', '洞察', 'chart-no-axes-combined', 0],
-    ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length],
-    ['rewrite', '待改', 'pencil-line', cards.filter(card => card.status === 'rewrite').length],
+    ['hub', '复习', 'layers', 0, ''],
+    ['browse', '浏览', 'book-open', 0, ''],
+    ['insights', '洞察', 'chart-no-axes-combined', 0, ''],
+    ['drafts', '草稿', 'inbox', cards.filter(card => card.status === 'draft').length, 'is-draft'],
+    ['rewrite', '待改', 'pencil-line', cards.filter(card => card.status === 'rewrite').length, 'is-warn'],
   ] as const;
   return <header class={'recraft-head recraft-row recraft-between' + (className ? ' ' + className : '')}>
     <nav class="recraft-row" aria-label="工作台">
-      {tabs.map(([id, label, icon, count]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
-        onClick={() => navigate(id)}><Icon name={icon} />{label}{count > 0 && <small>{count}</small>}</button>)}
+      {tabs.map(([id, label, icon, count, tone]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
+        onClick={() => navigate(id)}><Icon name={icon} />{label}{count > 0 && <small class={tone || undefined}>{count}</small>}</button>)}
     </nav>
     <CreationTools host={host} />
   </header>;
@@ -49,9 +49,17 @@ export function WorkspaceHeader({ cards, tab, navigate, host, className }: Pick<
 
 export function CreationTools({ host }: Pick<WorkspaceProps, 'host'>) {
   return <div class="recraft-row recraft-create-tools">
-    <button class="recraft-tool" aria-label="复制 AI 制卡规范" title="复制 AI 制卡规范" onClick={() => void host.copyAiSpec()}>
-      <Icon name="clipboard-copy" /><span>复制制卡规范</span>
-    </button>
+    <div class="recraft-copy-tools" role="group" aria-label="外部 AI 制卡">
+      <button class="recraft-tool" aria-label="复制 AI 制卡提示词" title="复制 AI 制卡提示词"
+        onClick={() => void host.copyAiSpec()}>
+        <Icon name="clipboard-copy" /><span>复制 AI 制卡提示词</span>
+      </button>
+      <button class="recraft-copy-more" aria-label="更多复制选项" aria-haspopup="menu" onClick={event =>
+        showMenu(event.currentTarget, event, [
+          { title: '复制 AI 制卡提示词', icon: 'clipboard-copy', onClick: () => void host.copyAiSpec() },
+          { title: '复制 Markdown 格式规范', icon: 'file-code', onClick: () => void host.copyAiSpec('format') },
+        ])}><Icon name="chevron-down" /></button>
+    </div>
     <button class="recraft-outline" aria-label="新建卡片" onClick={() => host.createCard()}><Icon name="plus" /><span>新建卡片</span></button>
   </div>;
 }
@@ -179,7 +187,8 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
       {vacation ? <p>假期中，所有到期排期与记忆记录都会安全保留，随时可恢复。</p> : ready ? <div class="recraft-counts">
         {([['due', '到期', queue.dueReviewCount], ['short', '短期巩固', queue.shortTermCount],
           ['new', '新卡', queue.newCardCount]] as const).map(([status, label, count]) =>
-          <button key={status} onClick={() => navigate('browse', { status })}>{label}<b>{count}</b></button>)}
+          <button key={status} class={count === 0 ? 'is-zero' : undefined} title={'浏览' + label + '卡片'}
+            onClick={() => navigate('browse', { status })}>{label}<b>{count}</b>{count > 0 && <Icon name="chevron-right" />}</button>)}
       </div> : <p>{!cards.length ? '新建一张问答卡，或在笔记里选中文字创建卡片。' :
         waiting ? '短期复习还未到时间，也可以提前巩固。' : '没有到期的卡片，可以整理草稿或添加新卡。'}</p>}
       <div class="recraft-row recraft-between recraft-start">
@@ -297,11 +306,13 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
             <p class="recraft-topic-src">{source}</p>
             <div class="recraft-topic-foot">
               {deleting === topic.id ? <>
-                <span class="recraft-topic-confirm">删除「{topic.label}」？</span>
-                <button onClick={() => { replace(savedScopes.filter(item => item.id !== topic.id)); setDeleting(undefined); }}>
-                  确认删除
-                </button>
-                <button onClick={() => setDeleting(undefined)}>取消</button>
+                <span class="recraft-topic-confirm">删除「{bareName(topic.label)}」？</span>
+                <div class="recraft-row recraft-topic-confirm-actions">
+                  <button class="recraft-danger" onClick={() => { replace(savedScopes.filter(item => item.id !== topic.id)); setDeleting(undefined); }}>
+                    确认删除
+                  </button>
+                  <button onClick={() => setDeleting(undefined)}>取消</button>
+                </div>
               </> : <>
                 <p class="recraft-topic-stat"><b class={due ? 'is-due' : undefined}>{due}</b> 张待复习
                   <span class="recraft-topic-total">共 {project ? projectTotals.get(projectKey(project)) ?? 0 : topic.activeCount} 张</span></p>

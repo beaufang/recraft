@@ -15,19 +15,21 @@ export function changeStatus(host: RecraftViewHost, card: CardRecord, status: Ca
   });
 }
 
-export function CardActions({ card, host, ready }: { card: CardRecord; host: RecraftViewHost; ready: boolean }) {
+export function CardActions({ card, host, ready, exclude }: {
+  card: CardRecord; host: RecraftViewHost; ready: boolean; exclude?: readonly ('edit' | 'original')[];
+}) {
   const [busy, setBusy] = useState(false);
   function change(status: CardStatus) {
     if (busy) return;
     setBusy(true);
     void changeStatus(host, card, status).finally(() => setBusy(false));
   }
-  return <button disabled={busy} aria-label="更多操作" onClick={event => showMenu(event.currentTarget, event, [
+  return <button disabled={busy} aria-label="更多操作" title="更多操作" onClick={event => showMenu(event.currentTarget, event, [
     ...(card.status !== 'active' && ready ? [{ title: card.status === 'draft' ? '启用' : '恢复复习',
       icon: 'play', onClick: () => change('active') }] : []),
     ...transitions.filter(([status]) => status !== card.status)
       .map(([status, title, icon]) => ({ title, icon, onClick: () => change(status) })),
-    { title: '编辑原卡', icon: 'square-pen', onClick: () => void host.openCardForEdit(card.path) },
-    { title: '查看原文', icon: 'file-text', onClick: () => void host.openOriginal(card.path) },
+    ...(!exclude?.includes('edit') ? [{ title: '编辑原卡', icon: 'square-pen', onClick: () => void host.openCardForEdit(card.path) }] : []),
+    ...(!exclude?.includes('original') ? [{ title: '查看原文', icon: 'file-text', onClick: () => void host.openOriginal(card.path) }] : []),
   ])}><Icon name="ellipsis" /></button>;
 }

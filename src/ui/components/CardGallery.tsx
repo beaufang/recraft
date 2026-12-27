@@ -68,6 +68,7 @@ export function CardGallery(props: GalleryProps) {
   const [checked, setChecked] = useState<CardRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [undoItems, setUndoItems] = useState<{ path: string; id: string; fromStatus: CardStatus; toStatus: CardStatus; note: string }[]>([]);
   const selected = new Map(checked.map(item => [item.path, item]));
   const chosen = list.filter(card => selected.get(card.path)?.id === card.id);
   useEffect(() => {
@@ -83,9 +84,9 @@ export function CardGallery(props: GalleryProps) {
   }, [layout, hidden, list, props.searching]);
   useEffect(() => {
     if (!message) return;
-    const id = window.setTimeout(() => setMessage(''), 4000);
+    const id = window.setTimeout(() => { setMessage(''); setUndoItems([]); }, undoItems.length ? 8000 : 4000);
     return () => window.clearTimeout(id);
-  }, [message]);
+  }, [message, undoItems]);
 
   async function apply(status: CardStatus) {
     if (busy || props.searching) return;
@@ -93,6 +94,7 @@ export function CardGallery(props: GalleryProps) {
     let changed = 0;
     let failed = 0;
     let skipped = 0;
+    const reverted: { path: string; id: string; fromStatus: CardStatus; toStatus: CardStatus; note: string }[] = [];
     try {
       for (const card of chosen) {
         const before = selected.get(card.path);
@@ -108,16 +110,36 @@ export function CardGallery(props: GalleryProps) {
             continue;
           }
         }
-        if (await changeStatus(props.host, before, status)) changed++;
-        else failed++;
+        if (await changeStatus(props.host, before, status)) {
+          changed++;
+          reverted.push({ path: before.path, id: before.id, fromStatus: before.status, toStatus: status, note: before.note ?? '' });
+        } else failed++;
       }
       const notes = [
         changed > 0 ? '已处理 ' + changed + ' 张' : '',
         skipped > 0 ? skipped + ' 张缺少问题未启用' : '',
         failed > 0 ? failed + ' 张未更改，请核对后重试' : '',
       ].filter(Boolean);
+      setUndoItems(reverted);
       setMessage(notes.join('，') || '状态已是最新');
       setChecked([]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undoBatch() {
+    if (busy || !undoItems.length) return;
+    setBusy(true);
+    let restored = 0;
+    try {
+      for (const item of undoItems) {
+        if (await props.host.updateCardStatus(item.path, item.fromStatus, item.note || undefined, {
+          id: item.id, status: item.toStatus, note: item.toStatus === 'active' ? '' : item.note,
+        })) restored++;
+      }
+      setUndoItems([]);
+      setMessage(restored ? '已撤销 ' + restored + ' 张卡片的状态更改' : '未能撤销，请检查卡片状态');
     } finally {
       setBusy(false);
     }
@@ -136,10 +158,11 @@ export function CardGallery(props: GalleryProps) {
     setExceptions(new Set());
   }
   useShortcuts(props, key => {
-    if (hidden) return false;
+    if (hidden || !list.length) return false;
     if (key === 'a') toggleAll();
-    else if (key === 'j' || key === 'k') {
-      const next = list[Math.min(list.length - 1, Math.max(0, index + (key === 'j' ? 1 : -1)))];
+    else if (key === 'j' || key === 'k' || key === 'arrowdown' || key === 'arrowup') {
+      const step = key === 'j' || key === 'arrowdown' ? 1 : -1;
+      const next = list[Math.min(list.length - 1, Math.max(0, index + step))];
       if (next) props.focus(next.path);
     } else if (key === ' ' && props.cursor && index >= 0) toggle(props.cursor);
     else if (key === 'enter' && index >= 0) props.open(props.cursor);
@@ -195,58 +218,71 @@ export function CardGallery(props: GalleryProps) {
     });
   }
 
-  return <div hidden={hidden} class="recraft-gallery">
-    <div class="recraft-row recraft-between recraft-gallery-summary">
-      <span>{list.length} 张</span>
-      {!!props.eligible && <button class="recraft-quick-review" onClick={props.review}>
-        <Icon name="play" />复习 {props.eligible} 张</button>}
-      <button aria-keyshortcuts="A" onClick={toggleAll}>
-        <Icon name={expand ? 'chevrons-down-up' : 'chevrons-up-down'} />{expand ? '全部收起' : '全部展开'}<kbd>A</kbd>
-      </button>
+  return <>
+    <div hidden={hidden || !list.length} class="recraft-gallery">
+      <div class="recraft-row recraft-between recraft-gallery-summary">
+        <span>{list.length} 张</span>
+        {!!props.eligible && <button class="recraft-quick-review" onClick={props.review}>
+          <Icon name="play" />复习 {props.eligible} 张</button>}
+        <button aria-keyshortcuts="A" onClick={toggleAll}>
+          <Icon name={expand ? 'chevrons-down-up' : 'chevrons-up-down'} />{expand ? '全部收起' : '全部展开'}<kbd>A</kbd>
+        </button>
+      </div>
+      <div class="recraft-gallery-scroll" ref={scroller} onScroll={event => {
+        if (!hidden) position.current = event.currentTarget.scrollTop;
+      }}>
+        {layout === 'list' && <div class="recraft-list-head">
+          <input type="checkbox" aria-label="选择全部结果" disabled={busy || props.searching}
+            checked={chosen.length === list.length} onChange={() => {
+              setChecked(chosen.length === list.length ? [] : [...list]);
+              setMessage('');
+            }} />
+          {heading('name', '问题')}{heading('status', '状态')}{heading('due', '记忆状态')}
+          {heading(dateField, dateField === 'modified' ? '修改时间' : '创建时间')}
+        </div>}
+        <div ref={collection} class={'recraft-collection is-' + layout}>
+          {list.slice(0, visible).map(card => <GalleryItem key={card.path} {...props} card={card}
+            selected={selected.get(card.path)?.id === card.id} disabled={busy || props.searching}
+            choose={() => {
+              setMessage('');
+              setChecked(items => selected.has(card.path) ? items.filter(c => c.path !== card.path) : [...items, card]);
+            }}
+            contentRevision={props.host.getCardRevision(card.path)} revealed={expand !== exceptions.has(card.path)}
+            toggle={() => toggle(card.path)} open={() => {
+              position.current = scroller.current?.scrollTop ?? 0;
+              props.open(card.path);
+            }} />)}
+        </div>
+        {moreAvailable && <button class="recraft-load-more" ref={more} onClick={() => setLimit(visible + batch)}>
+          加载更多
+        </button>}
+      </div>
     </div>
-    <div class="recraft-gallery-scroll" ref={scroller} onScroll={event => {
-      if (!hidden) position.current = event.currentTarget.scrollTop;
-    }}>
-      {layout === 'list' && <div class="recraft-list-head">
-        <input type="checkbox" aria-label="选择全部结果" disabled={busy || props.searching}
+    {!hidden && layout === 'list' && (chosen.length > 0 || busy ? <div class="recraft-row recraft-batch">
+      <label class="recraft-row recraft-batch-select">
+        <input type="checkbox" aria-label="切换全选" disabled={busy || props.searching}
           checked={chosen.length === list.length} onChange={() => {
             setChecked(chosen.length === list.length ? [] : [...list]);
             setMessage('');
+            setUndoItems([]);
           }} />
-        {heading('name', '问题')}{heading('status', '状态')}{heading('due', '记忆状态')}
-        {heading(dateField, dateField === 'modified' ? '修改时间' : '创建时间')}
-      </div>}
-      <div ref={collection} class={'recraft-collection is-' + layout}>
-        {list.slice(0, visible).map(card => <GalleryItem key={card.path} {...props} card={card}
-          selected={selected.get(card.path)?.id === card.id} disabled={busy || props.searching}
-          choose={() => {
-            setMessage('');
-            setChecked(items => selected.has(card.path) ? items.filter(c => c.path !== card.path) : [...items, card]);
-          }}
-          contentRevision={props.host.getCardRevision(card.path)} revealed={expand !== exceptions.has(card.path)}
-          toggle={() => toggle(card.path)} open={() => {
-            position.current = scroller.current?.scrollTop ?? 0;
-            props.open(card.path);
-          }} />)}
-      </div>
-      {moreAvailable && <button class="recraft-load-more" ref={more} onClick={() => setLimit(visible + batch)}>
-        加载更多
-      </button>}
-    </div>
-    {layout === 'list' && (chosen.length > 0 || busy ? <div class="recraft-row recraft-batch">
-      <span>{busy ? '处理中…' : '已选 ' + chosen.length + ' 张'}</span>
-      {chosen.some(card => card.status !== 'active') && <button disabled={busy || props.searching}
+        <span>{busy ? '处理中…' : '已选 ' + chosen.length + ' 张'}</span>
+      </label>
+      {chosen.some(card => card.status !== 'active') && <button class="recraft-batch-action" disabled={busy || props.searching}
         onClick={() => void apply('active')}>
         {chosen.filter(card => card.status !== 'active').every(card => card.status === 'draft') ? '启用' : '恢复复习'}
       </button>}
-      {transitions.map(([status, label]) => <button disabled={busy || props.searching} key={status}
+      {transitions.map(([status, label]) => <button class="recraft-batch-action" disabled={busy || props.searching} key={status}
         onClick={() => void apply(status)}>{label}</button>)}
       <button disabled={busy} onClick={() => setChecked([])}>取消</button>
     </div> : message && <div class="recraft-row recraft-batch is-status" role="status" aria-live="polite">
       <span>{message}</span>
-      <button aria-label="关闭提示" onClick={() => setMessage('')}><Icon name="x" /></button>
+      {undoItems.length > 0 && <button class="recraft-batch-action" disabled={busy} onClick={() => void undoBatch()}>
+        <Icon name="undo-2" />撤销
+      </button>}
+      <button aria-label="关闭提示" onClick={() => { setMessage(''); setUndoItems([]); }}><Icon name="x" /></button>
     </div>)}
-  </div>;
+  </>;
 }
 
 function GalleryItem(props: WorkspaceProps & {
@@ -315,10 +351,14 @@ function GalleryItem(props: WorkspaceProps & {
           disabled={!parsed} onClick={toggle}>
           <Icon name={revealed ? 'chevron-up' : 'chevron-down'} /><span>{revealed ? '收起' : '看答案'}</span>
         </button>
-        <button class="recraft-tile-open" aria-label="单卡浏览" onClick={open}>
+        <button class="recraft-tile-open" aria-label="单卡浏览" title="单卡浏览" onClick={event => {
+          const selection = event.currentTarget.ownerDocument.getSelection();
+          if (selection && !selection.isCollapsed) return;
+          open();
+        }}>
           <Icon name="maximize-2" />
         </button>
-        <button class="recraft-tile-source" aria-label="查看原文" onClick={() => void host.openOriginal(card.path)}>
+        <button class="recraft-tile-source" aria-label="查看原文" title="查看原文" onClick={() => void host.openOriginal(card.path)}>
           <Icon name="file-text" />
         </button>
         <CardActions host={host} card={card} ready={!!parsed && !parsed.questionFromTitle} />

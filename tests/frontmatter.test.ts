@@ -125,6 +125,17 @@ describe('card frontmatter', () => {
     expect(fm).not.toHaveProperty('sr_note');
   });
 
+  it('restores the original draft note on undo and removes only newly added notes', async () => {
+    const fm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'draft', sr_note: 'original' };
+    const { app } = host(fm);
+    await writeCardStatus(app, file, 'active');
+    await writeCardStatus(app, file, 'draft', 'original', { id: 'card-1', status: 'active', note: '' });
+    expect(fm.sr_note).toBe('original');
+    await writeCardStatus(app, file, 'rewrite', 'new');
+    await writeCardStatus(app, file, 'draft', '', { id: 'card-1', status: 'rewrite', note: 'new' });
+    expect(fm).not.toHaveProperty('sr_note');
+  });
+
   it('filters unresolved private paths, encrypted notes and resolved aliases from topics', () => {
     const { app } = host({ sr_id: 'card-1', sr_status: 'active', categories: ['[[Private/Secret]]', '[[Lock.mdenc]]', '[[Alias]]'] });
     const record = readCardRecord(app, file, DEFAULT_SETTINGS)!;

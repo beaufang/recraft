@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core';
 import { mergeSettings, RecraftSettingTab, type RecraftSettingsHost } from '../src/settings';
 
-vi.mock('obsidian', () => ({ PluginSettingTab: class {} }));
+vi.mock('obsidian', () => ({ PluginSettingTab: class {}, Notice: class { constructor(public message: string) {} } }));
 
 describe('mergeSettings', () => {
   it('discards unknown keys and invalid values for every setting', () => {
@@ -18,6 +18,13 @@ describe('mergeSettings', () => {
     })).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('keeps project disclosure off for legacy and non-boolean settings', () => {
+    for (const raw of [undefined, null, 1, 'true', false]) {
+      expect(mergeSettings({ currentProject: 'Example', copyCurrentProject: raw }).copyCurrentProject).toBe(false);
+    }
+    expect(mergeSettings({ copyCurrentProject: true }).copyCurrentProject).toBe(true);
+  });
+
   it('preserves valid bounds and sanitizes lists and aliases individually', () => {
     const settings = mergeSettings({
       excludedFolders: [' Secret ', 1, ''], defaultCardFolder: ' My cards ', desiredRetention: 0.97,
@@ -28,7 +35,7 @@ describe('mergeSettings', () => {
       headingAliases: { question: [' Ask ', false], hint: [], keyPoints: [' List '], answer: [' Reply '] },
     });
     expect(settings).toEqual({
-      projectField: 'project', currentProject: '', favorites: [],
+      projectField: 'project', currentProject: '', copyCurrentProject: false, favorites: [],
       swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null,
       cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,
       excludedFolders: ['Secret'], defaultCardFolder: 'My cards', desiredRetention: 0.97,
@@ -106,7 +113,7 @@ it('edits the desired retention as a percentage', async () => {
     return true;
   }) } as unknown as RecraftSettingsHost;
   const tab = new RecraftSettingTab({} as App, plugin);
-  const slider = tab.getSettingDefinitions().flatMap(group => group.items).find(item => item.name === '目标记忆率');
+  const slider = tab.getSettingDefinitions().flatMap(group => group.items).find(item => item.name === '目标保持率');
   const limits: number[] = [];
   let shown = 0;
   let change: (value: number) => Promise<void>;

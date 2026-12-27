@@ -1,3 +1,4 @@
+import type { CardSpecMode } from '../obsidian/ai-spec';
 import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
@@ -55,7 +56,7 @@ export interface RecraftViewHost {
   openOriginal(cardPath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
   createCard(): void;
-  copyAiSpec(): Promise<void>;
+  copyAiSpec(mode?: CardSpecMode): Promise<void>;
   /** Notes that call themselves cards but have no `sr_id` yet. */
   getUnregisteredCards(): readonly UnregisteredCard[];
   /** Groups of cards that share one `sr_id`. */

@@ -21,7 +21,7 @@ export function useParsedCards({ host, contentRevision, settings }: WorkspacePro
           const source = await host.readCardMarkdown(item.path);
           if (cancelled) return;
           cache.current.set(item.path, { revision, parsed: source === null ? null
-            : parseCardMarkdown(source, { fallbackTitle: item.title, headingAliases: settings.headingAliases }) });
+            : parseCardMarkdown(source, { fallbackTitle: item.title, questionOverride: item.questionOverride, headingAliases: settings.headingAliases }) });
         }));
         if (!cancelled) refresh(value => value + 1);
       }

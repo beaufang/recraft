@@ -157,7 +157,7 @@ export function ReviewCard(props: Props) {
   </div>;
 
   const mobileSecondary = <div class="recraft-row recraft-dock-secondary">
-    {!revealed && parsed?.hint && <button class="recraft-outline" aria-pressed={hint} onClick={() => setHint(!hint)}>
+    {!revealed && parsed?.hint && <button aria-pressed={hint} onClick={() => setHint(!hint)}>
       <Icon name="lightbulb" />{hint ? '收起提示' : '提示'}
     </button>}
     {parsed && canExpandAll && (!revealed || sections.length - visible > 1) &&
@@ -177,7 +177,7 @@ export function ReviewCard(props: Props) {
     <header class="recraft-row recraft-topbar">
       <button disabled={busy} onClick={home} aria-label="返回"><Icon name="arrow-left" /><span>返回</span></button>
       <span class="recraft-session-name">{props.scopeLabel}</span>
-      {props.undoBanner}
+      {props.undoBanner && <div class="recraft-undo-desktop">{props.undoBanner}</div>}
       <span class="recraft-counter">{counter}</span>
       <div class="recraft-row">
         <button class="recraft-skip" disabled={busy || writing} onClick={props.skip} aria-label="本轮跳过，不评分">
@@ -235,6 +235,7 @@ export function ReviewCard(props: Props) {
         {revealed && <ContextFacts {...props} expanded={showContext} retention={effectiveRetention} />}
       </div>
       <footer class="recraft-actions">
+        {props.undoBanner && <div class="recraft-undo-mobile">{props.undoBanner}</div>}
         {!busy && (card.fsrsError || (revealed && !preview)
           ? <div class="recraft-row recraft-note" role="status">
             调度信息需要修复，已暂停评分。<button onClick={edit}>编辑原卡</button>

@@ -5,7 +5,7 @@ import {
 } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { CardAnswer } from './CardGallery';
-import { markdownProps, useCardContent } from './CardContent';
+import { markdownProps, useCardContent, useParsedCards } from './CardContent';
 import { dateLabel, duration, InsightChart, percent } from './InsightChart';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
@@ -112,16 +112,22 @@ function Topics({ report, workspace, selected, select, focus }: ReportProps & {
       <p>长期复习 {active.reviews} 次，成功回忆 {active.recalled} 次。多主题卡片会分别计入。</p>
       <div class="rc-split">
         <section><h2>当前记忆稳定度</h2>
-          <p>长期复习中的 {report.stability.reduce((a, b) => a + b, 0)} 张卡片</p>
-          {report.stability.map((n, i) => <div class="rc-dist" key={i}>
-            <span>{['不足 3 天', '3 至不足 7 天', '7 至不足 30 天', '30 天及以上'][i]}</span>
-            <progress max={Math.max(1, ...report.stability)} value={n} />{n} 张
-          </div>)}
+          {report.stability.reduce((a, b) => a + b, 0) > 0 ? <>
+            <p>长期复习中的 {report.stability.reduce((a, b) => a + b, 0)} 张卡片</p>
+            {report.stability.map((n, i) => <div class="rc-dist" key={i}>
+              <span>{['不足 3 天', '3 至不足 7 天', '7 至不足 30 天', '30 天及以上'][i]}</span>
+              <progress max={Math.max(1, ...report.stability)} value={n} />{n} 张
+            </div>)}
+          </> : <p>当前无处于长期复习状态的卡片（历史记录可能来自已毕业或暂缓卡片）。</p>}
         </section>
         <Difficult key={selected} report={report} workspace={workspace} />
       </div>
     </section>
   </>;
+}
+
+function historyHeadline(question: string): string {
+  return question.split('\n').find(line => line.trim())?.replace(/[*`#>]/g, '').trim() ?? '';
 }
 
 function History({ rows, workspace }: { rows: readonly HistoryRow[]; workspace: WorkspaceProps }) {
@@ -130,6 +136,13 @@ function History({ rows, workspace }: { rows: readonly HistoryRow[]; workspace: 
   const [query, setQuery] = useState('');
   const data = rows.filter(({ entry, card }) => (!filter || entry.rating === filter) &&
     card.path.toLowerCase().includes(query.toLowerCase().trim())).reverse();
+  const visibleRows = data.slice(0, limit);
+  const visibleCards = useMemo(() => {
+    const unique = new Map<string, CardRecord>();
+    for (const row of visibleRows) unique.set(row.card.path, row.card);
+    return [...unique.values()];
+  }, [visibleRows]);
+  const parsedOf = useParsedCards(workspace, visibleCards);
   return <section>
     <div class="recraft-row">
       <label class="recraft-search">
@@ -146,13 +159,17 @@ function History({ rows, workspace }: { rows: readonly HistoryRow[]; workspace: 
       <small>共 {data.length} 条</small>
     </div>
     {!data.length && <p class="rc-quiet">没有符合条件的评分记录。</p>}
-    {data.slice(0, limit).map(({ card, entry }) => <button class="rc-record" key={entry.ts + card.id}
-      onClick={() => void workspace.host.openOriginal(card.path)}>
-      <span>{card.title}<small>{new Date(entry.ts).toLocaleString()} · {stages[entry.state]}</small></span>
-      <span><span class={'rc-grade-tag is-g' + entry.rating}>{grades[entry.rating]}</span>
-        <small>{entry.durationMs === undefined ? '未计时' : duration(entry.durationMs)}</small></span>
-      <Icon name="file-text" />
-    </button>)}
+    {visibleRows.map(({ card, entry }) => {
+      const parsed = parsedOf(card.path);
+      const q = parsed && !parsed.questionFromTitle ? historyHeadline(parsed.question) : '';
+      return <button class="rc-record" key={entry.ts + card.id}
+        onClick={() => void workspace.host.openOriginal(card.path)}>
+        <span>{q || card.title}<small>{q && q !== card.title ? card.title + ' · ' : ''}{new Date(entry.ts).toLocaleString()} · {stages[entry.state]}</small></span>
+        <span><span class={'rc-grade-tag is-g' + entry.rating}>{grades[entry.rating]}</span>
+          <small>{entry.durationMs === undefined ? '未计时' : duration(entry.durationMs)}</small></span>
+        <Icon name="file-text" />
+      </button>;
+    })}
     {data.length > limit && <button class="rc-more-btn" onClick={() => setLimit(limit + 30)}>加载更多记录</button>}
   </section>;
 }
@@ -246,8 +263,8 @@ export function InsightsView(workspace: WorkspaceProps) {
   const warnings = history.failed + history.legacy + history.invalid + history.conflicts + index.unmatched + index.future;
   const fromDay = detail === undefined ? undefined : report.dates.find(d => d.day === detail);
   return <section class="rc-insights recraft-column">
-    <div class="recraft-row recraft-between">
-      <h1>学习洞察</h1>
+    <div class="recraft-row recraft-between rc-insights-bar">
+      <div class="rc-pages">{pages.map(p => <button key={p} aria-pressed={page === p} onClick={() => navigate(p)}>{p}</button>)}</div>
       <div class="recraft-row">
         {page !== '主题' && <div class="recraft-select">
           <select value={selected} aria-label="洞察主题" onChange={event => setTopic(event.currentTarget.value)}>
@@ -264,11 +281,8 @@ export function InsightsView(workspace: WorkspaceProps) {
             setFullHistory(true); setDetail(undefined);
           }}>全部</button>}
         </div>
+        <button aria-label="刷新复习记录" title="刷新复习记录" onClick={refresh}><Icon name="refresh-cw" /></button>
       </div>
-    </div>
-    <div class="recraft-row recraft-between">
-      <div class="rc-pages">{pages.map(p => <button key={p} aria-pressed={page === p} onClick={() => navigate(p)}>{p}</button>)}</div>
-      <button aria-label="刷新复习记录" onClick={refresh}><Icon name="refresh-cw" /></button>
     </div>
     {settings.vacationMode && <p class="recraft-note">假期中，未来排期已暂停。历史记录仍可查看。</p>}
     {page === '趋势' && <>

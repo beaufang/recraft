@@ -10,7 +10,8 @@ export function SavedScopeEditor({ scope, save, close }: {
   const [busy, setBusy] = useState(false);
   const rule = scope?.rule;
   const [filtered, setFiltered] = useState(hasFilters(rule ?? {}));
-  const [retention, setRetention] = useState(filtered ? String(scope?.desiredRetention ?? '') : '');
+  const [retention, setRetention] = useState(filtered && scope?.desiredRetention !== undefined
+    ? String(Math.round(scope.desiredRetention * 100)) : '');
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
     const field = (name: string) => {
@@ -22,11 +23,12 @@ export function SavedScopeEditor({ scope, save, close }: {
     const retentionRaw = field('retention');
     let desiredRetention: number | undefined;
     if (retentionRaw) {
-      const parsedRetention = Number(retentionRaw);
-      if (!Number.isFinite(parsedRetention) || parsedRetention < 0.7 || parsedRetention > 0.97) {
-        return setError('目标保持率需在 0.70 到 0.97 之间。');
+      const rawNumber = Number(retentionRaw);
+      const normalized = rawNumber > 1 ? rawNumber / 100 : rawNumber;
+      if (!Number.isFinite(rawNumber) || normalized < 0.7 || normalized > 0.97) {
+        return setError('目标保持率需在 70% 到 97% 之间。');
       }
-      desiredRetention = parsedRetention;
+      desiredRetention = Math.round(normalized * 10000) / 10000;
     }
     const priority = field('priority');
     try {
@@ -70,7 +72,6 @@ export function SavedScopeEditor({ scope, save, close }: {
     <label>路径前缀<input name="paths" placeholder="Cards/" defaultValue={rule?.pathPrefixes?.join(', ')} /></label>
     <label>属性（每行一条，全部匹配）<textarea name="properties" placeholder="type=concept"
       defaultValue={Object.entries(rule?.properties ?? {}).map(pair => pair.join('=')).join('\n')} /></label>
-    <label>项目<input name="projects" placeholder="项目名或 [[项目笔记]]" defaultValue={rule?.projects?.join(', ')} /></label>
     <div class="recraft-pair">
       <label>优先级
         <div class="recraft-select">
@@ -80,8 +81,8 @@ export function SavedScopeEditor({ scope, save, close }: {
           <Icon name="chevron-down" />
         </div>
       </label>
-      <label>目标保持率（可选，0.70–0.97）<input name="retention" type="number" min="0.7" max="0.97"
-        step="any" value={retention} disabled={!filtered} placeholder={filtered ? '0.90' : '先填写上方条件'}
+      <label>目标保持率（%，可选 70–97）<input name="retention" type="number" min="70" max="97"
+        step="1" value={retention} disabled={!filtered} placeholder={filtered ? '90' : '先填写上方条件'}
         onInput={event => setRetention(event.currentTarget.value)} /></label>
     </div>
     {!filtered && <div class="recraft-muted">至少填写一项筛选条件才能单独设置保持率，留空时沿用全局设置。</div>}

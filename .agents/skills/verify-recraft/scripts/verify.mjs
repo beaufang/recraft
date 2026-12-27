@@ -189,7 +189,7 @@ async function doctor() {
   assert(status.ready && !status.modal, 'Workspace not ready, or a dialog is blocking input');
   assert.equal(status.version, manifest.version);
   for (const cmd of ['open-workspace','start-review','review-drafts','create-card','learning-insights','browse-cards','open-rewrite-queue',
-    'project-create','project-current','project-browse','project-review']) {
+    'project-create','project-current','project-browse','project-review','copy-ai-spec','copy-card-format']) {
     assert(status.commands.includes('recraft:' + cmd), 'Missing command: ' + cmd);
   }
   for (const name of ['Archive','Budget','Retry','Index']) assert(status.files.includes('Cards/' + name + '.md'));
@@ -413,6 +413,11 @@ const journeys = {
       contains('.recraft-gallery',question) + ' && !document.querySelector(".recraft-gallery .recraft-analysis")');
     await nav('浏览'); await gallery();
     await snapshot('01-gallery');
+    await click('.recraft-copy-more');
+    await see('both copy choices', contains('.menu','复制 AI 制卡提示词') + ' && ' + contains('.menu','复制 Markdown 格式规范'));
+    await snapshot('01-copy-options');
+    await key('Escape','Escape',27);
+    await see('copy menu dismissed', '!document.querySelector(".menu")');
     await click('input[aria-label="搜索问题、文件名或标签"]');
     await type('抖动');
     await see('question search',count('.recraft-tile') + '===1 && ' + contains('.recraft-tile', question));
@@ -435,7 +440,7 @@ const journeys = {
     await snapshot('06-return');
     await returnFromBrowse();
     await click('.recraft-counts button','新卡');
-    await see('new only',element('select[aria-label="卡片状态"]') + '?.value==="new" && ' +
+    await see('new only',contains('.recraft-chips','新卡') + ' && ' +
       count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
     await snapshot('07-new');
     await returnFromBrowse();
@@ -457,6 +462,7 @@ const journeys = {
     await see('keyboard search', visible('.recraft-browser input[type=search]:focus'));
     await type('有序前缀');
     await see('answers excluded by default', contains('.recraft-empty','没有符合条件的卡片'));
+    await click('.recraft-filter-toggle');
     await click('.recraft-fulltext input');
     await see('full text search', count('.recraft-tile') + '===1 && ' + contains('.recraft-tile','索引顺序'));
     await snapshot('10-full-text');

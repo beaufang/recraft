@@ -1,5 +1,6 @@
 import type { WorkspaceProps } from '../host';
 import { markdownProps, Topics, useParsedCards } from './CardContent';
+import { EmptyState } from './EmptyState';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 
@@ -7,11 +8,8 @@ export function RewriteQueueView(props: WorkspaceProps) {
   const { cards, host, settings } = props;
   const queue = cards.filter(card => card.status === 'rewrite');
   const parsedOf = useParsedCards(props, queue);
-  if (!queue.length) return <section class="recraft-empty">
-    <Icon name="check-circle-2" />
-    <h2>目前没有待改的卡片</h2>
-    <p>复习时遇到问题太宽或答案过长的卡片，可随时标为待改集中打磨。</p>
-  </section>;
+  if (!queue.length) return <EmptyState icon="check-circle-2" title="目前没有待改的卡片"
+    description="复习时遇到问题太宽或答案过长的卡片，可随时标为待改集中打磨。" />;
   return <section class="recraft-column recraft-panel">
     <div class="recraft-row recraft-between recraft-caption">
       <span>待改队列</span>
@@ -45,7 +43,7 @@ export function RewriteQueueView(props: WorkspaceProps) {
           </button>
           <button onClick={() => void host.updateCardStatus(card.path, 'graduated', undefined,
             { status: card.status })}>
-            <Icon name="archive" />归档毕业
+            <Icon name="archive" />毕业
           </button>
         </div>
       </article>;

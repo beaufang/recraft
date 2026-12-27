@@ -78,6 +78,31 @@ async function setup(options: { separateCache?: boolean; initial?: Record<string
 }
 
 describe('plugin host', () => {
+  it('uses the saved copy preference for commands and workspace, including a pending opt-out', async () => {
+    const { plugin, host, commands, processFrontMatter } = await setup();
+    const writeText = vi.fn(async (_: string) => {});
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      await plugin.updateSettings({ currentProject: '[[Demo]]', copyCurrentProject: true, projectField: 'topic' });
+      await commands.find(command => command.id === 'copy-ai-spec')!.callback!();
+      expect(writeText.mock.calls[0]![0]).toContain('[[Demo]]');
+      expect(writeText.mock.calls[0]![0]).toContain('如何选题');
+      const saving = plugin.updateSettings({ copyCurrentProject: false });
+      await host.copyAiSpec();
+      await saving;
+      expect(writeText.mock.calls[1]![0]).not.toContain('[[Demo]]');
+      await commands.find(command => command.id === 'copy-card-format')!.callback!();
+      const format = writeText.mock.calls[2]![0];
+      expect(format).toContain('topic');
+      expect(format).not.toMatch(/Demo|如何选题/);
+      expect(processFrontMatter).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('indexes and reads without a write, then records exactly one rating and logs it on this device', async () => {
     const { host, processFrontMatter, append, input } = await setup();
     expect(host.getCards()).toHaveLength(1);

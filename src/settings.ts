@@ -1,10 +1,11 @@
 import { Notice, PluginSettingTab, Setting, type App, type Plugin } from 'obsidian';
 import { checkFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
 import { DEFAULT_SETTINGS, SWIPE_ACTIONS, type SwipeAction, type HeadingAliases, type RecraftSettings, type SavedScope, type ScopeRule } from './core';
-import { copyAiCardSpecToClipboard } from './obsidian/ai-spec';
+import type { CardSpecMode } from './obsidian/ai-spec';
 
 export interface RecraftSettingsHost extends Plugin {
   settings: RecraftSettings;
+  copyAiSpec(mode?: CardSpecMode): Promise<void>;
   updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;
 }
 
@@ -157,6 +158,7 @@ export function mergeSettings(raw: unknown): RecraftSettings {
       keyPoints: aliasList('keyPoints'), answer: aliasList('answer'),
     },
     currentProject: trimmed(source.currentProject),
+    copyCurrentProject: source.copyCurrentProject === true,
     projectField: validProjectField(trimmed(source.projectField)) ? trimmed(source.projectField) : 'project',
     favorites: [...new Set(strings(source.favorites))],
     savedScopes: savedScopes(source.savedScopes),
@@ -202,17 +204,37 @@ export class RecraftSettingTab extends PluginSettingTab {
       type: 'group' as const, heading, items,
     });
     const field = (name: string, desc: string, value: () => string,
-      patch: (input: string) => Partial<RecraftSettings> | undefined) =>
+      patch: (input: string) => Partial<RecraftSettings> | undefined,
+      invalidHint?: string) =>
       row(name, desc, setting => {
-        setting.addText(text => text.setValue(value()).onChange(input => {
-          this.pending.set(name, async () => {
-            const change = patch(input);
-            if (change && !await plugin.updateSettings(change) && text.getValue() === input) text.setValue(value());
+        setting.addText(text => {
+          text.setValue(value()).onChange(input => {
+            if (invalidHint) text.inputEl?.classList.toggle('recraft-setting-invalid', !patch(input));
+            this.pending.set(name, async () => {
+              const change = patch(input);
+              if (!change) {
+                if (invalidHint) new Notice(invalidHint);
+                return;
+              }
+              text.inputEl?.classList.remove('recraft-setting-invalid');
+              if (!await plugin.updateSettings(change) && text.getValue() === input) text.setValue(value());
+            });
+            if (this.timer !== undefined) window.clearTimeout(this.timer);
+            this.timer = window.setTimeout(() => this.flush(), 250);
           });
-          if (this.timer !== undefined) window.clearTimeout(this.timer);
-          this.timer = window.setTimeout(() => this.flush(), 250);
-        }));
+          text.inputEl?.addEventListener('blur', () => {
+            if (invalidHint && !patch(text.getValue())) {
+              text.setValue(value());
+              text.inputEl?.classList.remove('recraft-setting-invalid');
+            }
+          });
+        });
       });
+    const copySpec = async (mode: CardSpecMode) => {
+      this.flush();
+      await this.writes;
+      await plugin.copyAiSpec(mode);
+    };
     const toggle = (name: string, desc: string, value: () => boolean,
       patch: (input: boolean) => Partial<RecraftSettings>) =>
       row(name, desc, setting => {
@@ -220,11 +242,14 @@ export class RecraftSettingTab extends PluginSettingTab {
           if (!await plugin.updateSettings(patch(input)) && control.getValue() === input) control.setValue(value());
         }));
       });
-    const numberField = (key: NumericKey, name: string, desc: string) =>
-      field(name, desc, () => String(plugin.settings[key]), input => {
+    const numberField = (key: NumericKey, name: string, desc: string) => {
+      const bounds = key === 'desiredRetention' ? null : integerBounds[key];
+      const range = bounds ? (bounds.length > 1 ? `${bounds[0]}–${bounds[1]}` : `不小于 ${bounds[0]}`) : '';
+      return field(name, desc, () => String(plugin.settings[key]), input => {
         const value = parseNumber(key, Number(input));
         return input.trim() && value !== undefined ? { [key]: value } : undefined;
-      });
+      }, `${name}需填写${range}的整数，已保留原值。`);
+    };
     const percentSlider = (key: 'desiredRetention', name: string, desc: string) =>
       row(name, desc, setting => {
         const shown = () => Math.round(plugin.settings[key] * 100);
@@ -253,7 +278,7 @@ export class RecraftSettingTab extends PluginSettingTab {
         () => plugin.settings[key].join(', '), input => {
           const items = strings(input.split(','));
           return items.length && items.every(validStep) ? { [key]: items } : undefined;
-        });
+        }, `${name}格式无效，请使用逗号分隔的 m/h/d 间隔（如 1m, 10m）。`);
     const aliasField = (key: keyof HeadingAliases, name: string) =>
       field(name, '用逗号分隔的标题名，不带 # 号。',
         () => plugin.settings.headingAliases[key].join(', '), input =>
@@ -295,7 +320,7 @@ export class RecraftSettingTab extends PluginSettingTab {
           () => plugin.settings.linkSource, linkSource => ({ linkSource })),
       ),
       group('复习节奏（FSRS-6）',
-        percentSlider('desiredRetention', '目标记忆率', '复习时希望还能记住的卡片比例。越高，复习越频繁；90% 适合大多数人。'),
+        percentSlider('desiredRetention', '目标保持率', '复习时希望还能记住的卡片比例。越高，复习越频繁；90% 适合大多数人。'),
         numberField('dayRolloverHour', '每日刷新时刻', '学习日从本地几点开始（0–23），过了这个时刻，新一天的到期卡才会出现。'),
         toggle('短期学习步骤', '新卡和遗忘卡先经过几分钟到几天的短间隔，再进入常规复习。',
           () => plugin.settings.enableShortTerm, value => ({ enableShortTerm: value })),
@@ -331,11 +356,13 @@ export class RecraftSettingTab extends PluginSettingTab {
         aliasField('answer', '答案的标题别名'),
       ),
       group('外部 AI 制卡',
-        row('制卡规范', '复制给外部 AI 助手的 Markdown 制卡说明。', setting => {
-          setting.addButton(button => button.setButtonText('复制规范').onClick(async () => {
-            const copied = await copyAiCardSpecToClipboard(plugin.settings.projectField);
-            new Notice(copied ? '已复制制卡规范。' : '复制失败，请重试。');
-          }));
+        toggle('复制时包含当前项目', '默认关闭。开启后，两种复制内容都会包含当前项目名或双链。切换项目后仍然生效。',
+          () => plugin.settings.copyCurrentProject, copyCurrentProject => ({ copyCurrentProject })),
+        row('AI 制卡提示词', '包含选题、去重、文件命名和完整示例。新卡先进入草稿。', setting => {
+          setting.addButton(button => button.setButtonText('复制提示词').onClick(() => copySpec('prompt')));
+        }),
+        row('Markdown 格式规范', '只复制文件格式、属性和模板，适合已有制卡流程。', setting => {
+          setting.addButton(button => button.setButtonText('复制格式规范').onClick(() => copySpec('format')));
         }),
       ),
     ];

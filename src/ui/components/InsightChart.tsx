@@ -46,7 +46,9 @@ export function InsightChart({ report }: { report: InsightReport }) {
     </div>
     {message ? <p class="rc-quiet" role="status">{message}</p> : <>
       <div class="rc-plot">
-        <div class="rc-scale">{[high, (high + low) / 2, low].map(v => <span key={v}>{format(v)}</span>)}</div>
+        <div class="rc-scale">{([
+          [high, 6], [(high + low) / 2, 50], [low, 94],
+        ] as const).map(([v, pos]) => <span key={pos} ref={el => el?.setCssProps({ '--rc-y': pos + '%' })}>{format(v)}</span>)}</div>
         <div class="rc-chart" onPointerLeave={() => setCursor(undefined)}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             {[6, 50, 94].map(v => <path key={v} d={'M0 ' + v + 'H100'} class="rc-guide" />)}
@@ -57,7 +59,7 @@ export function InsightChart({ report }: { report: InsightReport }) {
               return <g key={i}><path d={d + 'V94H' + x(i - 1) + 'Z'} class="rc-area" /><path d={d} class="rc-line" /></g>;
             })}
           </svg>
-          {values.map((v, i) => <button key={i} class="rc-point"
+          {values.map((v, i) => <button key={i} class="rc-point" aria-pressed={cursor === i}
             ref={el => el?.setCssProps({ '--rc-x': x(i) + '%', '--rc-y': y(v ?? low) + '%', '--rc-w': 100 / values.length + '%' })}
             aria-label={dateLabel(series[i]!.end) + ' ' + (v === null ? '无记录' : format(v))}
             onFocus={() => setCursor(i)} onPointerEnter={() => setCursor(i)} onClick={() => setCursor(i)}

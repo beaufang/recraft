@@ -7,6 +7,7 @@ import {
 } from './core';
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
+  type CardSpecMode,
   projectForNote, extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
   restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
   ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus,
@@ -116,7 +117,7 @@ export default class RecraftPlugin extends Plugin {
     });
     this.registerEvent(this.app.workspace.on('editor-menu', (menu, editor, view) => {
       const text = editor.getSelection();
-      if (text.trim()) menu.addItem(item => item.setTitle('Create flashcard from selection')
+      if (text.trim()) menu.addItem(item => item.setTitle('从选中文字新建闪卡')
         .setIcon('layers').onClick(() => this.createCard(text, view.file)));
     }));
     this.addCommand({
@@ -141,7 +142,8 @@ export default class RecraftPlugin extends Plugin {
         return true;
       },
     });
-    this.addCommand({ id: 'copy-ai-spec', name: 'Copy AI card specification', callback: () => void this.copyAiSpec() });
+    this.addCommand({ id: 'copy-ai-spec', name: 'Copy AI flashcard prompt', callback: () => this.copyAiSpec() });
+    this.addCommand({ id: 'copy-card-format', name: 'Copy Markdown flashcard format', callback: () => this.copyAiSpec('format') });
     this.addCommand({ id: 'toggle-vacation-mode', name: 'Toggle vacation mode', callback: () => {
       const vacationMode = !this.settings.vacationMode;
       void this.updateSettings({ vacationMode, vacationStartedAt: vacationMode ? new Date().toISOString() : null });
@@ -203,7 +205,7 @@ export default class RecraftPlugin extends Plugin {
       openContextNote: path => this.openNote(path, leaf, 'context'),
       openOriginal: path => this.openNote(path, leaf, 'original'),
       createCard: () => this.createCard(),
-      copyAiSpec: () => this.copyAiSpec(),
+      copyAiSpec: mode => this.copyAiSpec(mode),
       getUnregisteredCards: () => [...this.unregistered.values()].sort((a, b) => a.path.localeCompare(b.path)),
       getIdConflicts: () => this.idConflicts,
       registerCards: paths => this.registerCards(paths),
@@ -263,9 +265,13 @@ export default class RecraftPlugin extends Plugin {
     }
   }
 
-  private async copyAiSpec(): Promise<void> {
-    const copied = await copyAiCardSpecToClipboard(this.settings.projectField);
-    new Notice(copied ? '已复制 AI 制卡规范。' : '无法复制，请检查剪贴板权限。');
+  async copyAiSpec(mode: CardSpecMode = 'prompt'): Promise<void> {
+    await this.pendingSettings;
+    const settings = this.settings;
+    const copied = await copyAiCardSpecToClipboard(settings, mode);
+    const label = mode === 'prompt' ? 'AI 制卡提示词' : 'Markdown 格式规范';
+    const included = settings.copyCurrentProject && settings.currentProject ? '，已包含当前项目' : '';
+    new Notice(copied ? '已复制 ' + label + included + '。' : '无法复制，请检查剪贴板权限。');
   }
 
   private async submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null> {
@@ -344,8 +350,7 @@ export default class RecraftPlugin extends Plugin {
       const card = this.cardMap.get(path)
         ?? (written && { path, title: file.basename, tags: [], links: [], ...written });
       if (card) {
-        this.cardMap.set(path, { ...card, status,
-          note: status === 'active' ? undefined : note?.trim() || card.note });
+        this.cardMap.set(path, { ...card, status, note: written?.note });
         this.unregistered.delete(path);
         this.rebuildConflicts();
       }

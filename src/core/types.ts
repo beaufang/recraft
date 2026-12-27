@@ -208,6 +208,7 @@ export interface RecraftSettings {
   readonly headingAliases: HeadingAliases;
   readonly projectField: string;
   readonly currentProject: string;
+  readonly copyCurrentProject: boolean;
   readonly favorites: readonly string[];
   readonly savedScopes: readonly SavedScope[];
 }
@@ -245,6 +246,6 @@ export const DEFAULT_SETTINGS: RecraftSettings = {
   swipeRight: 'hint',
   browseSwipe: 'normal',
   headingAliases: DEFAULT_HEADING_ALIASES,
-  projectField: 'project', currentProject: '', favorites: [],
+  projectField: 'project', currentProject: '', copyCurrentProject: false, favorites: [],
   savedScopes: [],
 };

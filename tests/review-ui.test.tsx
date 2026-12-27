@@ -247,6 +247,21 @@ describe('live review workspace', () => {
     expect(root.textContent).toContain('Ready question?');
   });
 
+  it('restores a draft with its original note after approving the last card', async () => {
+    const { props, updateCardStatus } = fixture();
+    const flush = () => act(async () => { await Promise.resolve(); });
+    const draft = card('Last', { status: 'draft', note: 'original' });
+    await act(() => { render(<DraftTriageView {...props} cards={[draft]} />, root); });
+    await flush();
+    await act(() => button('加入复习').click());
+    await flush();
+    await act(() => { render(<DraftTriageView {...props} cards={[]} />, root); });
+    await act(() => button('撤销').click());
+    await flush();
+    expect(updateCardStatus).toHaveBeenLastCalledWith('Last.md', 'draft', 'original',
+      { id: 'id-Last', status: 'active', note: '' });
+  });
+
   it('lists drafts for choosing and applies one decision to all of them', async () => {
     const { props, readCardMarkdown, updateCardStatus } = fixture();
     readCardMarkdown.mockImplementation(async (path: string) => path === 'Blank.md'
@@ -274,8 +289,8 @@ describe('live review workspace', () => {
     await act(() => { button('将选中的 2 张加入复习').click(); });
     await settle();
     expect(updateCardStatus).toHaveBeenCalledTimes(2);
-    expect(updateCardStatus).toHaveBeenCalledWith('Ready.md', 'active', undefined, { status: 'draft', note: '' });
-    expect(updateCardStatus).toHaveBeenCalledWith('Other.md', 'active', undefined, { status: 'draft', note: '' });
+    expect(updateCardStatus).toHaveBeenCalledWith('Ready.md', 'active', undefined, { id: 'id-Ready', status: 'draft', note: '' });
+    expect(updateCardStatus).toHaveBeenCalledWith('Other.md', 'active', undefined, { id: 'id-Other', status: 'draft', note: '' });
     // A row opens that draft alone.
     await act(() => { button('Question Ready.md?').click(); });
     expect(root.querySelector('.recraft-pick')).toBeNull();
@@ -532,7 +547,7 @@ describe('live review workspace', () => {
     expect(openCardForEdit).toHaveBeenCalledWith('PlainNote.md');
     await act(() => { key('Enter'); });
     await settle();
-    expect(updateCardStatus).toHaveBeenCalledWith('PlainNote.md', 'active', undefined, { status: 'draft', note: '' });
+    expect(updateCardStatus).toHaveBeenCalledWith('PlainNote.md', 'active', undefined, { id: 'id-PlainNote', status: 'draft', note: '' });
   });
 
   it('offers repair for corrupt cards and suppresses empty-scope retention in the hub', async () => {
@@ -619,14 +634,16 @@ describe('live review workspace', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it('clears and disables retention when the last filter is removed', async () => {
+  it('clears and disables retention when the last filter is removed and keeps one project field', async () => {
+    const save = vi.fn(async () => {});
     await act(() => {
       render(<SavedScopeEditor scope={scope('Work', { tags: ['work'] }, { desiredRetention: 0.95 })}
-        save={vi.fn()} close={vi.fn()} />, root);
+        save={save} close={vi.fn()} />, root);
     });
+    expect(root.querySelectorAll('input[name=projects]')).toHaveLength(1);
     const tags = root.querySelector<HTMLInputElement>('input[name=tags]')!;
     const retention = root.querySelector<HTMLInputElement>('input[name=retention]')!;
-    expect(retention.value).toBe('0.95');
+    expect(retention.value).toBe('95');
     await act(() => {
       tags.value = '';
       tags.dispatchEvent(new Event('input', { bubbles: true }));
@@ -825,6 +842,17 @@ describe('quick browsing', () => {
   });
 });
 
+it('copies the full prompt by default and exposes the short format through the native menu', async () => {
+  const { props } = fixture();
+  const copyAiSpec = vi.fn(async () => {});
+  await act(() => { render(<RecraftApp {...props} host={{ ...props.host, copyAiSpec }} />, root); });
+  await act(() => button('复制 AI 制卡提示词').click());
+  expect(copyAiSpec).toHaveBeenCalledExactlyOnceWith();
+  await act(() => root.querySelector<HTMLButtonElement>('[aria-label="更多复制选项"]')!.click());
+  await act(() => { menuItem('复制 Markdown 格式规范').click!(); });
+  expect(copyAiSpec).toHaveBeenLastCalledWith('format');
+});
+
 describe('card gallery and list', () => {
   const flush = () => act(async () => { await Promise.resolve(); });
   const tiles = () => [...root.querySelectorAll('.recraft-tile')];
@@ -840,8 +868,10 @@ describe('card gallery and list', () => {
     for (const [label, filter, count] of [['到期', 'due', 1], ['短期巩固', 'short', 0], ['新卡', 'new', 1]] as const) {
       await act(() => button(label).click());
       await flush();
-      expect(root.querySelector<HTMLSelectElement>('select[aria-label="卡片状态"]')?.value).toBe(filter);
+      expect(root.querySelector('.recraft-chips')?.textContent).toContain(label);
       expect(tiles()).toHaveLength(count);
+      await act(() => button('筛选').click());
+      expect(root.querySelector<HTMLSelectElement>('select[aria-label="卡片状态"]')?.value).toBe(filter);
       await act(() => button('复习').click());
     }
     // A due topic offers a start on its face, so browsing goes through its menu.
@@ -849,6 +879,8 @@ describe('card gallery and list', () => {
     await act(() => { menuItem('浏览卡片').click!(); });
     await flush();
     expect(tiles()).toHaveLength(1);
+    expect(root.querySelector('.recraft-chips')?.textContent).toContain('#systems');
+    await act(() => button('筛选').click());
     expect(root.querySelector<HTMLSelectElement>('select[aria-label="浏览主题"]')?.value).toBe('tag:systems');
     expect(submitReview).not.toHaveBeenCalled();
   });
@@ -997,6 +1029,12 @@ describe('card gallery and list', () => {
       ['B.md', 'paused', undefined, { id: 'id-B', status: 'rewrite', note: 'fix' }],
     ]);
     expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 2 张');
+    await act(() => root.querySelector<HTMLButtonElement>('.recraft-batch.is-status .recraft-batch-action')!.click());
+    await flush();
+    expect(vi.mocked(props.host.updateCardStatus).mock.calls.slice(2)).toEqual([
+      ['A.md', 'active', undefined, { id: 'id-A', status: 'paused', note: '' }],
+      ['B.md', 'rewrite', 'fix', { id: 'id-B', status: 'paused', note: 'fix' }],
+    ]);
     expect(props.host.submitReview).not.toHaveBeenCalled();
   });
 
@@ -1015,6 +1053,23 @@ describe('card gallery and list', () => {
       ['Ready.md', 'active', undefined, { id: 'id-Ready', status: 'draft', note: '' }],
     ]);
     expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 1 张，1 张缺少问题未启用');
+  });
+
+  it('keeps undo available when the last result leaves the filtered list', async () => {
+    const { props, updateCardStatus } = fixture();
+    const home = vi.fn();
+    const show = (cards: CardRecord[]) => render(<BrowseView {...props} cards={cards} home={home} />, root);
+    await act(() => { show([card('Last')]); });
+    await act(() => button('列表').click());
+    await act(() => tiles()[0]!.querySelector('input')!.click());
+    await act(() => button('暂缓').click());
+    await flush();
+    await act(() => { show([]); });
+    expect(root.querySelector('.recraft-empty')).toBeTruthy();
+    await act(() => button('撤销').click());
+    await flush();
+    expect(updateCardStatus).toHaveBeenLastCalledWith('Last.md', 'active', undefined,
+      { id: 'id-Last', status: 'paused', note: '' });
   });
 
   it('loads only the first batch of cards and avoids rereading when switching layouts', async () => {

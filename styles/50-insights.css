@@ -45,7 +45,14 @@
 .rc-quiet { text-align: center; padding: 38px 12px; }
 .rc-plot { display: flex; height: 182px; margin: 17px 0 0; align-items: stretch; }
 .rc-scale, .rc-dates { display: flex; justify-content: space-between; font-size: var(--font-ui-smaller); color: var(--rc-muted); }
-.rc-scale { width: 65px; flex-direction: column; justify-content: space-between; }
+.rc-scale { position: relative; width: 65px; flex: none; }
+.rc-scale span {
+  position: absolute;
+  inset-inline-start: 0;
+  top: var(--rc-y);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
 .rc-dates {
   position: relative;
   height: 20px;
@@ -83,7 +90,7 @@
   border: 2px solid var(--rc-data);
   transform: translateY(-50%);
 }
-.rc-point:is(:hover, :focus-visible, :last-child) span { background: var(--rc-data); width: 11px; height: 11px; }
+.rc-point:is(:hover, :focus-visible, [aria-pressed="true"]) span { background: var(--rc-data); width: 11px; height: 11px; }
 .rc-split { display: grid; grid-template-columns: 1.26fr 1fr; gap: 26px; }
 .rc-split > section { min-width: 0; }
 .rc-split > section + section { padding-inline-start: 24px; border-inline-start: 1px solid var(--rc-border); }

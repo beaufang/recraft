@@ -27,7 +27,7 @@ export function App(props: AppProps) {
   const close = () => setPanel(undefined);
   function navigate(next: WorkspaceTab, initialFilter?: BrowseFilter) {
     if (initialFilter) {
-      browser.current = { ...initialFilter, filtering: !initialFilter.topic?.startsWith('project:') };
+      browser.current = { ...initialFilter, filtering: false };
       setVisit(value => value + 1);
     }
     close();

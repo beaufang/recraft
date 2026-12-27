@@ -82,7 +82,8 @@ export function ReviewSessionView(props: Props) {
   const complete = ended || (reached && !busy && !writing) || (!corrupted && !card && !pending);
   const active = !leech && !corrupted && !complete && !!card;
   const progress = sessionProgress(budget, done, remaining, now.getTime() - start.getTime());
-  const counter = done + (budget.kind === 'count' ? ' / ' + budget.limit : ' 张') +
+  const targetCount = budget.kind === 'count' ? Math.min(budget.limit, Math.max(done + remaining, done)) : 0;
+  const counter = done + (budget.kind === 'count' ? ' / ' + (targetCount || budget.limit) : ' 张') +
     (budget.kind === 'minutes' ? ' · 剩余 ' + Math.ceil(budget.limit * (1 - progress)) + ' 分钟' : '');
 
   useLayoutEffect(() => {

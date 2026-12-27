@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import type { CardRecord, CardStatus } from '../../core';
 import { formatCreated } from '../format';
 import type { WorkspaceProps } from '../host';
+import { showMenu } from '../menu';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, RewriteForm, Sections, Topics, useCardContent, useParsedCards } from './CardContent';
 import { EmptyState } from './EmptyState';
@@ -50,7 +51,7 @@ export function DraftTriageView(props: WorkspaceProps) {
   const all = decidable.length > 0 && chosen.length === decidable.length;
   const canApprove = Boolean(card && !busy && parsed && !parsed.questionFromTitle);
   const actionLabels: Record<CardStatus, string> = {
-    active: '已加入复习', graduated: '已归档', rewrite: '已标待改', paused: '已暂缓', draft: '已恢复草稿',
+    active: '已加入复习', graduated: '已毕业', rewrite: '已标待改', paused: '已暂缓', draft: '已恢复草稿',
   };
 
   function changeCard(target: CardRecord, status: CardStatus, note?: string) {
@@ -139,6 +140,8 @@ export function DraftTriageView(props: WorkspaceProps) {
       setBusy(false);
     }
   }
+  const edit = () => void host.openCardForEdit(card.path);
+  const graduate = () => change('graduated');
   const block = markdownProps(props, card.path);
   return <section key={card.path} class={'recraft-column recraft-triage' + (layout === 'single' ? ' is-single' : '')}>
     <div class="recraft-row recraft-between recraft-caption">
@@ -191,7 +194,7 @@ export function DraftTriageView(props: WorkspaceProps) {
         <button class="mod-cta" disabled={busy || !chosen.length} onClick={() => void apply('active')}>
           {busy ? '正在处理…' : chosen.length ? `将选中的 ${chosen.length} 张加入复习` : '加入复习'}
         </button>
-        <button disabled={busy || !chosen.length} onClick={() => void apply('graduated')}>归档</button>
+        <button disabled={busy || !chosen.length} onClick={() => void apply('graduated')}>毕业</button>
       </div>
     </> : <>
       {parsed ? <>
@@ -211,8 +214,14 @@ export function DraftTriageView(props: WorkspaceProps) {
               加入复习<kbd>Enter</kbd>
             </button>
             <button aria-keyshortcuts="R" disabled={busy} onClick={() => setWriting(card.path)}>标待改<kbd>R</kbd></button>
-            <button aria-keyshortcuts="G" disabled={busy} onClick={() => change('graduated')}>归档<kbd>G</kbd></button>
-            <button aria-keyshortcuts="E" onClick={() => void host.openCardForEdit(card.path)}>编辑原卡<kbd>E</kbd></button>
+            <button class="recraft-draft-secondary" title="保留笔记，退出复习" aria-keyshortcuts="G"
+              disabled={busy} onClick={graduate}>毕业<kbd>G</kbd></button>
+            <button class="recraft-draft-secondary" aria-keyshortcuts="E" onClick={edit}>编辑原卡<kbd>E</kbd></button>
+            <button class="recraft-draft-more" aria-label="更多草稿操作" aria-haspopup="menu" disabled={busy}
+              onClick={event => showMenu(event.currentTarget, event, [
+                { title: '编辑原卡', icon: 'square-pen', onClick: edit },
+                { title: '毕业 · 保留笔记，退出复习', icon: 'archive', onClick: graduate },
+              ])}><Icon name="ellipsis" /></button>
           </div>}
       </div>
     </>}

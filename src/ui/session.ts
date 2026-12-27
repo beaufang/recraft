@@ -39,12 +39,18 @@ export function sessionPool(
   return { ready, waiting };
 }
 
-export function sessionProgress(budget: SessionBudget, done: number, remaining: number, elapsed: number) {
-  if (budget.kind === 'minutes') return Math.min(1, elapsed / (budget.limit * 60_000));
-  if (budget.kind === 'count') return Math.min(1, done / budget.limit);
-  return done / Math.max(1, done + remaining);
-}
-
-export function extendBudget(done: number): SessionBudget {
-  return { kind: 'count', limit: done + 5 };
+/** A future learning step joins the count only when it becomes actionable. */
+export function sessionProgress(budget: SessionBudget, done: number, ready: number, elapsed: number) {
+  if (budget.kind === 'minutes') {
+    const remaining = Math.max(0, budget.limit * 60_000 - Math.max(0, elapsed));
+    return {
+      ratio: 1 - remaining / (budget.limit * 60_000),
+      counter: done + ' 张 · 剩余 ' + Math.ceil(remaining / 60_000) + ' 分钟',
+    };
+  }
+  const total = budget.kind === 'count' ? Math.min(budget.limit, done + ready) : done + ready;
+  return {
+    ratio: total ? Math.min(1, done / total) : 0,
+    counter: total ? done + ' / ' + total : '已处理 ' + done + ' 张',
+  };
 }

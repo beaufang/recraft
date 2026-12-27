@@ -7,10 +7,9 @@ export const dateLabel = (day: number) => {
 };
 export const percent = (ratio: number) => (ratio * 100).toFixed(1) + '%';
 export const duration = (ms: number) => ms < 60000 ? Math.round(ms / 1000) + ' 秒' : Math.round(ms / 60000) + ' 分钟';
-const metrics = ['实际保持率', '复习次数', '记录用时'] as const;
+const metrics = ['长期保持率', '复习次数', '记录用时'] as const;
 function difference(report: InsightReport) {
   const { stats, previous } = report;
-  if (stats.reviews < MIN_RECALL_SAMPLE) return '样本较少';
   if (previous.reviews < MIN_RECALL_SAMPLE) return '上期样本少';
   const delta = (stats.retention! - previous.retention!) * 100;
   return Math.abs(delta) < 0.05 ? '与上期持平' : (delta > 0 ? '↑ ' : '↓ ') + Math.abs(delta).toFixed(1) + ' 个百分点';
@@ -20,8 +19,10 @@ export function InsightChart({ report }: { report: InsightReport }) {
   const { stats, series } = report;
   const [metric, setMetric] = useState(0);
   const [cursor, setCursor] = useState<number>();
+  const enough = stats.reviews >= MIN_RECALL_SAMPLE;
   const labels = [
-    [stats.reviews >= MIN_RECALL_SAMPLE ? percent(stats.retention!) : '—', difference(report)],
+    [enough ? percent(stats.retention!) : '—', enough ? stats.recalled + ' / ' + stats.reviews + ' 次'
+      : stats.reviews + ' / ' + MIN_RECALL_SAMPLE + ' 次 · 暂不展示'],
     [String(stats.count), stats.days + ' 天有复习'],
     [stats.timed ? duration(stats.duration) : '—', stats.timed + ' 条有效计时'],
   ];
@@ -35,8 +36,8 @@ export function InsightChart({ report }: { report: InsightReport }) {
   const sample = cursor === undefined ? undefined : series[cursor];
   const value = cursor === undefined ? undefined : values[cursor];
   const message = !stats.count ? '这个时间段还没有评分记录。'
-    : metric === 0 && stats.reviews < MIN_RECALL_SAMPLE
-      ? '长期复习 ' + stats.reviews + ' 次 · 满 ' + MIN_RECALL_SAMPLE + ' 次显示趋势'
+    : metric === 0 && !enough
+      ? '满 ' + MIN_RECALL_SAMPLE + ' 次长期复习后显示趋势'
       : !samples.length ? '本期没有有效计时。' : samples.length === 1 ? '记录集中在一个时间段，暂时无法比较趋势。' : '';
   return <section class="rc-panel">
     <div class="rc-metrics">
@@ -72,7 +73,7 @@ export function InsightChart({ report }: { report: InsightReport }) {
       })}</div>
       <div class="recraft-row recraft-between recraft-muted">
         <span aria-live="polite">{sample ? dateLabel(sample.start) + ' – ' + dateLabel(sample.end) + ' · ' +
-          (value == null ? '无记录' : format(value)) : metric === 0 ? '长期复习中记起 ' + stats.recalled + ' / ' + stats.reviews + ' 次'
+          (value == null ? '无记录' : format(value)) : metric === 0 ? difference(report) + ' · 「模糊」计为记住'
           : metric === 1 ? '包含初学与短期巩固' : '不含超过 10 分钟的单次计时'}</span>
         <span>每 {report.dates.length / series.length} 天汇总</span>
       </div>

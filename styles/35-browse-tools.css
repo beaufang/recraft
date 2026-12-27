@@ -74,7 +74,12 @@
   .recraft-browser .recraft-sort { flex: none; }
 }
 
+.recraft-browser .recraft-sort-compact { display: none; }
+
 @container recraft (max-width: 640px) {
+  .recraft-browser .recraft-filters-browse :is(.recraft-sort, .recraft-direction) { display: none; }
+  .recraft-browser .recraft-sort-compact { display: flex; flex: none; }
+  .recraft-browser .recraft-sort-compact select { padding-left: 8px; }
   .recraft-browser .recraft-browse-head { --rc-control-height: 40px; }
   .recraft-browser .recraft-filters-browse { gap: 5px; }
   .recraft-browser .recraft-filters-browse button.recraft-filter-toggle,
@@ -88,8 +93,4 @@
   .recraft-search > .recraft-icon { inset-inline-start: 7px; }
   .recraft-browser button.recraft-original { font-size: var(--font-ui-smaller); padding-inline: 4px; }
   .recraft-browser button.recraft-original .recraft-icon { display: none; }
-}
-
-@container recraft (max-width: 360px) {
-  .recraft-browser .recraft-layout button { padding-inline: 6px; }
 }

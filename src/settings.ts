@@ -1,4 +1,4 @@
-import { Notice, PluginSettingTab, Setting, type App, type Plugin } from 'obsidian';
+import { Notice, PluginSettingTab, Setting, type App, type Plugin, type TextComponent, type TextAreaComponent } from 'obsidian';
 import { checkFSRS6Parameters } from 'ts-fsrs/models/fsrs-6';
 import { DEFAULT_SETTINGS, SWIPE_ACTIONS, type SwipeAction, type HeadingAliases, type RecraftSettings, type SavedScope, type ScopeRule } from './core';
 import type { CardSpecMode } from './obsidian/ai-spec';
@@ -206,9 +206,9 @@ export class RecraftSettingTab extends PluginSettingTab {
     });
     const field = (name: string, desc: string, value: () => string,
       patch: (input: string) => Partial<RecraftSettings> | undefined,
-      invalidHint?: string) =>
+      invalidHint?: string, multiline = false) =>
       row(name, desc, setting => {
-        setting.addText(text => {
+        const configure = (text: TextComponent | TextAreaComponent) => {
           text.setValue(value()).onChange(input => {
             if (invalidHint) text.inputEl?.classList.toggle('recraft-setting-invalid', !patch(input));
             this.pending.set(name, async () => {
@@ -229,7 +229,13 @@ export class RecraftSettingTab extends PluginSettingTab {
               text.inputEl?.classList.remove('recraft-setting-invalid');
             }
           });
+        };
+        if (multiline) setting.addTextArea(text => {
+          text.inputEl.addClass('recraft-alias-field');
+          text.inputEl.rows = 2;
+          configure(text);
         });
+        else setting.addText(configure);
       });
     const copySpec = async (mode: CardSpecMode) => {
       this.flush();
@@ -281,9 +287,9 @@ export class RecraftSettingTab extends PluginSettingTab {
           return items.length && items.every(validStep) ? { [key]: items } : undefined;
         }, `${name}格式无效，请使用逗号分隔的 m/h/d 间隔（如 1m, 10m）。`);
     const aliasField = (key: keyof HeadingAliases, name: string) =>
-      field(name, '用逗号分隔的标题名，不带 # 号。',
+      field(name, '',
         () => plugin.settings.headingAliases[key].join(', '), input =>
-          ({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(',') } }));
+          ({ headingAliases: { ...plugin.settings.headingAliases, [key]: input.split(/[,，\n]/) } }), undefined, true);
 
     return [
       group('工作台',
@@ -304,7 +310,7 @@ export class RecraftSettingTab extends PluginSettingTab {
               if (!await plugin.updateSettings({ cardTemplate })) control.setValue(plugin.settings.cardTemplate);
             }));
         }),
-        row('初始状态', '新建卡片的默认状态；存为草稿后，可在「草稿」页审阅再加入复习。', setting => {
+        row('初始状态', '已有问题时使用此状态。手动新建和划词制卡的空白题面先存为草稿。外部 AI 制卡也建议先审阅再加入复习。', setting => {
           setting.addDropdown(control => control.addOptions({ active: '直接加入复习', draft: '先存为草稿' })
             .setValue(plugin.settings.defaultCardStatus).onChange(async input => {
               const defaultCardStatus = input === 'draft' ? 'draft' : 'active';
@@ -341,8 +347,8 @@ export class RecraftSettingTab extends PluginSettingTab {
           })),
         numberField('dailyRescheduleCap', '每日平滑摊薄上限', '平滑摊薄积压的逾期卡时，每一天最多接收几张。'),
         numberField('newCardInterleaveRatio', '新卡穿插比例', '每复习几张旧卡插入一张新卡；填 0 则新卡排在最后。'),
-        numberField('leechThreshold', '水蛭阈值', '遗忘多少次后第一次提醒换问法。'),
-        numberField('leechStep', '水蛭提醒间隔', '之后每再遗忘多少次提醒一次。'),
+        numberField('leechThreshold', '反复遗忘提醒阈值', '遗忘多少次后第一次提醒换问法。'),
+        numberField('leechStep', '反复遗忘提醒间隔', '之后每再遗忘多少次提醒一次。'),
       ),
       group('触屏手势',
         gesture('swipeLeft', '复习时左滑'), gesture('swipeRight', '复习时右滑'),
@@ -354,11 +360,11 @@ export class RecraftSettingTab extends PluginSettingTab {
             }));
         }),
       ),
-      group('Markdown 标题',
-        aliasField('question', '问题的标题别名'),
-        aliasField('hint', '提示的标题别名'),
-        aliasField('keyPoints', '要点的标题别名'),
-        aliasField('answer', '答案的标题别名'),
+      group('Markdown 标题别名（用逗号或换行分隔，省略 #）',
+        aliasField('question', '问题'),
+        aliasField('hint', '提示'),
+        aliasField('keyPoints', '要点'),
+        aliasField('answer', '答案'),
       ),
       group('外部 AI 制卡',
         toggle('复制时包含默认制卡项目', '默认关闭。开启后，复制提示词或格式规范时会附带默认制卡项目，不受浏览筛选影响。',

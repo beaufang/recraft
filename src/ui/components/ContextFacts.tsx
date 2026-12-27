@@ -17,22 +17,22 @@ function SourceExcerpt({ path, host, app, contextRevision }: Pick<WorkspaceProps
   return text ? <MarkdownBlock app={app} markdown={text} sourcePath={path} className="recraft-excerpt" /> : null;
 }
 
-export function ContextFacts({ app, host, card, settings, retention, contextRevision, expanded }: WorkspaceProps & {
+export function ContextFacts({ app, host, card, settings, retention, contextRevision }: WorkspaceProps & {
   card: CardRecord;
-  retention: number; expanded: boolean;
+  retention: number;
 }) {
   const panel = useRef<HTMLElement>(null);
   const labelId = useId();
   useLayoutEffect(() => {
     const el = panel.current;
     const canvas = el?.closest('.recraft-canvas');
-    if (!expanded || !el || !canvas || !el.closest('.is-phone')) return;
+    if (!el || !canvas || !el.closest('.is-phone')) return;
     // Only scroll the reading pane. Leave the toggle reachable above a long source list.
     const facts = el.getBoundingClientRect();
     const viewport = canvas.getBoundingClientRect();
     const delta = Math.min(facts.bottom - viewport.bottom + 16, facts.top - viewport.top - 72);
     if (delta > 0) canvas.scrollTop += delta;
-  }, [expanded]);
+  }, []);
   const links = useMemo(() => host.resolveContextLinks(card.path), [host, card.path, contextRevision]);
   const { fsrs } = card;
   const percent = (value: number) => Number((value * 100).toFixed(2)) + '%';
@@ -44,7 +44,7 @@ export function ContextFacts({ app, host, card, settings, retention, contextRevi
       recall = '暂不可用';
     }
   }
-  return <aside ref={panel} class={'recraft-facts' + (expanded ? ' is-open' : '')} aria-labelledby={labelId}>
+  return <aside ref={panel} class="recraft-facts" aria-labelledby={labelId}>
     <span hidden id={labelId}>卡片脉络</span>
     {(['outgoing', 'backlink'] as const).map(relation => {
       const subset = links.filter(link => link.relation === relation);

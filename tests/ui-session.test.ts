@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildReviewQueue, DEFAULT_SETTINGS, matchesScopeRule } from '../src/core';
-import { extendBudget, makeKeyPointKeys, sessionPool, sessionProgress } from '../src/ui/session';
+import { makeKeyPointKeys, sessionPool, sessionProgress } from '../src/ui/session';
 import { createScopeId, parseScopeFields } from '../src/ui/scopes';
 import { card, now, review, scope } from './core-fixtures';
 
@@ -53,12 +53,13 @@ describe('review session', () => {
     expect(pool.ready.map(item => item.card.title)).toEqual(['New', 'B']);
   });
 
-  it('extends from actual completions and measures time, count and unlimited progress independently', () => {
-    expect(extendBudget(13)).toEqual({ kind: 'count', limit: 18 });
-    expect(sessionProgress(extendBudget(5), 5, 12, 0)).toBe(0.5);
-    expect(sessionProgress({ kind: 'minutes', limit: 5 }, 12, 8, 150_000)).toBe(0.5);
-    expect(sessionProgress({ kind: 'unlimited' }, 2, 6, 0)).toBe(0.25);
-    expect(sessionProgress({ kind: 'unlimited' }, 0, 0, 0)).toBe(0);
+  it('measures progress against the displayed time or available cards within the budget', () => {
+    expect(sessionProgress({ kind: 'count', limit: 10 }, 5, 12, 0).ratio).toBe(0.5);
+    expect(sessionProgress({ kind: 'minutes', limit: 5 }, 12, 8, 150_000).ratio).toBe(0.5);
+    expect(sessionProgress({ kind: 'unlimited' }, 2, 6, 0).ratio).toBe(0.25);
+    expect(sessionProgress({ kind: 'unlimited' }, 0, 0, 0).ratio).toBe(0);
+    expect(sessionProgress({ kind: 'count', limit: 10 }, 1, 0, 0)).toEqual({ ratio: 1, counter: '1 / 1' });
+    expect(sessionProgress({ kind: 'count', limit: 9 }, 4, 1, 0)).toEqual({ ratio: 0.8, counter: '4 / 5' });
   });
 });
 

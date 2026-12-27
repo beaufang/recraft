@@ -42,7 +42,7 @@
 .rc-insights .rc-metrics button[aria-pressed="true"], .rc-insights .rc-week button[aria-pressed="true"],
 .rc-insights .rc-matrix button[aria-pressed="true"] { color: var(--rc-sage); background: var(--rc-tint); }
 .rc-metrics button[aria-pressed="true"] strong { color: var(--rc-data); }
-.rc-quiet { text-align: center; padding: 38px 12px; }
+.rc-quiet { text-align: center; padding: 8px 0; }
 .rc-plot { display: flex; height: 182px; margin: 17px 0 0; align-items: stretch; }
 .rc-scale, .rc-dates { display: flex; justify-content: space-between; font-size: var(--font-ui-smaller); color: var(--rc-muted); }
 .rc-scale { position: relative; width: 65px; flex: none; }
@@ -202,7 +202,7 @@
   .rc-metrics strong { font-size: clamp(18px, 5.4cqi, 25px); }
   .rc-metrics small, .rc-week small { font-size: 11px; }
   .rc-plot { height: 150px; }
-  .rc-insights .rc-quiet { padding: 16px 0; }
+  .rc-insights .rc-quiet { padding: 4px 0; }
   .rc-insights .rc-week { margin-bottom: 12px; }
   .rc-week, .rc-calendar { gap: 3px; }
   .rc-matrix > div, .rc-insights .rc-matrix button { gap: 6px; padding-inline: 5px; }
@@ -210,9 +210,4 @@
   .rc-insights button.rc-record { padding-inline: 2px; }
   .rc-insights .rc-calendar button { min-height: 42px; }
   .rc-detail summary { padding-block: 10px; }
-}
-@container recraft (max-width: 360px) {
-  .recraft-root .recraft-head nav.recraft-row button { padding-inline: 2px; font-size: var(--font-ui-smaller); }
-  .recraft-head nav small { padding-inline: 3px; }
-  .rc-insights .rc-pages button, .rc-insights .rc-segments button { padding-inline: 5px; }
 }

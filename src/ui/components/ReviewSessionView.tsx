@@ -4,7 +4,7 @@ import {
   buildReviewQueue, isBudgetReached, type CardRecord, type FsrsCardState, type ReviewGrade, type ReviewOutcome,
 } from '../../core';
 import type { SessionOptions, WorkspaceProps } from '../host';
-import { extendBudget, sessionPool, sessionProgress } from '../session';
+import { sessionPool, sessionProgress } from '../session';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, useCardContent } from './CardContent';
 import { Icon } from './Icon';
@@ -54,6 +54,7 @@ export function ReviewSessionView(props: Props) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [done, setDone] = useState(0);
   const [refresh, setRefresh] = useState(0);
+  const [showContext, setShowContext] = useState(false);
   const [ended, setEnded] = useState(false);
   const [leech, setLeech] = useState<LeechPrompt>();
   const [lastRating, setLastRating] = useState<LastRating>();
@@ -67,7 +68,7 @@ export function ReviewSessionView(props: Props) {
   const [again] = useState(() => new Map<string, number>());
   const pool = useMemo(() => sessionPool(cards.filter(item => !skipped.has(item.path)),
     settings, scope, queueTime, reviewed, order), [cards, skipped, settings, scope, queueTime, reviewed, order]);
-  const remaining = pool.ready.length + pool.waiting.length;
+  const extra = Math.min(5, pool.ready.length);
   const reached = isBudgetReached(budget, done, start, now);
   const next = pool.ready[0]?.card;
   const pending = pool.waiting[0];
@@ -81,10 +82,8 @@ export function ReviewSessionView(props: Props) {
   // Let an in-flight rating or dictated note finish when the time budget expires.
   const complete = ended || (reached && !busy && !writing) || (!corrupted && !card && !pending);
   const active = !leech && !corrupted && !complete && !!card;
-  const progress = sessionProgress(budget, done, remaining, now.getTime() - start.getTime());
-  const targetCount = budget.kind === 'count' ? Math.min(budget.limit, Math.max(done + remaining, done)) : 0;
-  const counter = done + (budget.kind === 'count' ? ' / ' + (targetCount || budget.limit) : ' 张') +
-    (budget.kind === 'minutes' ? ' · 剩余 ' + Math.ceil(budget.limit * (1 - progress)) + ' 分钟' : '');
+  const ready = pool.ready.length + Number(!!manualEarlyPath && pool.waiting.some(item => item.path === manualEarlyPath));
+  const { ratio, counter } = sessionProgress(budget, done, ready, now.getTime() - start.getTime());
 
   useLayoutEffect(() => {
     if (!busy && !corrupted && current !== card) {
@@ -209,7 +208,7 @@ export function ReviewSessionView(props: Props) {
   </div> : null;
 
   return <main class="recraft-session">
-    <progress aria-label="会期进度" class="recraft-progress" max={1} value={complete ? 1 : progress} />
+    <progress aria-label="会期进度" class="recraft-progress" max={1} value={ratio} />
     {active && card ? <ReviewCard key={done + ':' + refresh + ':' + card.path} {...props} card={card}
       refresh={() => {
         setWritingPath(undefined);
@@ -226,7 +225,7 @@ export function ReviewSessionView(props: Props) {
         setQueueTime(new Date());
       }}
       scopeLabel={options.label}
-      counter={counter}
+      counter={counter} showContext={showContext} setShowContext={setShowContext}
       undoBanner={undoBanner}
       writing={writing} setWriting={open => setWritingPath(open ? card.path : undefined)}
       advance={advance} busy={busy} setBusy={setBusy} /> : <>
@@ -268,27 +267,28 @@ export function ReviewSessionView(props: Props) {
           </> : complete ? <>
             <div class="recraft-milestone-icon"><Icon name="check-circle-2" /></div>
             <h2>{settings.vacationMode ? '假期中，复习已暂停' : reached ? '已达成本轮目标' : '本轮已结束'}</h2>
+            {pending && <p>另有 {pool.waiting.length} 张稍后巩固</p>}
             <p>本轮已处理 {done} 张{skipped.size > 0 && ' · 跳过 ' + skipped.size + ' 张'}{done > 0 && ' · 用时约 ' + elapsedMinutes + ' 分钟'}</p>
             <div class="recraft-row recraft-milestone-actions">
-              {remaining > 0 && <button class="mod-cta" onClick={() => {
-                setBudget(extendBudget(done));
+              {extra > 0 && <button class="mod-cta" onClick={() => {
+                setBudget({ kind: 'count', limit: done + extra });
                 const updated = new Date();
                 setNow(updated);
                 setQueueTime(updated);
                 setEnded(false);
-              }}>再来 5 张</button>}
-              <button class={remaining > 0 ? 'recraft-outline' : 'mod-cta'} onClick={home}>返回</button>
+              }}>再来 {extra} 张</button>}
+              <button class={extra > 0 ? 'recraft-outline' : 'mod-cta'} onClick={home}>返回</button>
             </div>
           </> : pending && <>
             <div class="recraft-milestone-icon"><Icon name="clock" /></div>
             <h2>还有 {pool.waiting.length} 张稍后巩固</h2>
-            <p>下一张将在 {new Date(pending.fsrs!.due).toLocaleTimeString()} 到期。</p>
+            <p>下一张将在 {new Date(pending.fsrs!.due).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 到期。</p>
             <div class="recraft-row recraft-milestone-actions">
-              <button class="mod-cta" onClick={() => {
+              <button class="mod-cta" onClick={() => setEnded(true)}>结束本轮</button>
+              <button class="recraft-outline" onClick={() => {
                 setManualEarlyPath(pending.path);
                 setCurrent(pending);
               }}>提前巩固</button>
-              <button class="recraft-outline" onClick={() => setEnded(true)}>结束本轮</button>
             </div>
           </>}
         </div>

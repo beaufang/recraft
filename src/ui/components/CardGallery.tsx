@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { isCardDue, parseCardMarkdown, studyDay, type CardRecord, type CardStatus, type ParsedCard } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { formatCreated } from '../format';
+import { showMenu } from '../menu';
 import { useShortcuts } from '../useShortcuts';
 import { markdownProps, Sections, useCardContent } from './CardContent';
 import { Icon } from './Icon';
@@ -117,7 +118,7 @@ export function CardGallery(props: GalleryProps) {
       }
       const notes = [
         changed > 0 ? '已处理 ' + changed + ' 张' : '',
-        skipped > 0 ? skipped + ' 张缺少问题未启用' : '',
+        skipped > 0 ? skipped + ' 张缺少问题，未加入复习' : '',
         failed > 0 ? failed + ' 张未更改，请核对后重试' : '',
       ].filter(Boolean);
       setUndoItems(reverted);
@@ -218,12 +219,17 @@ export function CardGallery(props: GalleryProps) {
     });
   }
 
+  const actions: [CardStatus, string, string][] = transitions.filter(([status]) =>
+    chosen.some(card => card.status !== status)).map(([status, title, icon]) => [status, title, icon]);
+  const inactive = chosen.filter(card => card.status !== 'active');
+  if (inactive.length) actions.unshift(['active', inactive.every(card => card.status === 'draft') ? '加入复习' : '恢复复习', 'play']);
+
   return <>
     <div hidden={hidden || !list.length} class="recraft-gallery">
       <div class="recraft-row recraft-between recraft-gallery-summary">
-        <span>{list.length} 张</span>
+        <span>共 {list.length} 张</span>
         {!!props.eligible && <button class="recraft-quick-review" onClick={props.review}>
-          <Icon name="play" />复习 {props.eligible} 张</button>}
+          <Icon name="play" />可复习 {props.eligible} 张</button>}
         <button aria-keyshortcuts="A" onClick={toggleAll}>
           <Icon name={expand ? 'chevrons-down-up' : 'chevrons-up-down'} />{expand ? '全部收起' : '全部展开'}<kbd>A</kbd>
         </button>
@@ -268,12 +274,12 @@ export function CardGallery(props: GalleryProps) {
           }} />
         <span>{busy ? '处理中…' : '已选 ' + chosen.length + ' 张'}</span>
       </label>
-      {chosen.some(card => card.status !== 'active') && <button class="recraft-batch-action" disabled={busy || props.searching}
-        onClick={() => void apply('active')}>
-        {chosen.filter(card => card.status !== 'active').every(card => card.status === 'draft') ? '启用' : '恢复复习'}
-      </button>}
-      {transitions.map(([status, label]) => <button class="recraft-batch-action" disabled={busy || props.searching} key={status}
-        onClick={() => void apply(status)}>{label}</button>)}
+      {actions.map(([status, label]) => <button class="recraft-batch-action recraft-batch-direct"
+        disabled={busy || props.searching} key={status} onClick={() => void apply(status)}>{label}</button>)}
+      <button class="recraft-batch-action recraft-batch-menu" disabled={busy || props.searching} aria-haspopup="menu"
+        onClick={event => showMenu(event.currentTarget, event, actions.map(([status, title, icon]) => ({
+          title, icon, onClick: () => void apply(status),
+        })))}>更改状态<Icon name="chevron-down" /></button>
       <button disabled={busy} onClick={() => setChecked([])}>取消</button>
     </div> : message && <div class="recraft-row recraft-batch is-status" role="status" aria-live="polite">
       <span>{message}</span>
@@ -329,8 +335,10 @@ function GalleryItem(props: WorkspaceProps & {
   </>;
   return <article ref={tile} tabIndex={-1} class="recraft-tile">
     <div class="recraft-tile-body">
-      {layout === 'list' && <input type="checkbox" aria-label={'选择 ' + card.title}
-        checked={props.selected} disabled={props.disabled} onChange={props.choose} />}
+      {layout === 'list' && <label class="recraft-tile-select">
+        <input type="checkbox" aria-label={'选择 ' + card.title}
+          checked={props.selected} disabled={props.disabled} onChange={props.choose} />
+      </label>}
       {layout === 'list' ? <>{status}{facts}</> : <div class="recraft-tile-meta">
         {status}
         <span class="recraft-tile-facts">

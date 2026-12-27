@@ -332,9 +332,6 @@
 @container recraft (max-width: 820px) {
   .recraft-copy-tools button { min-width: 36px; min-height: 40px; }
 }
-@container recraft (max-width: 359px) {
-  .recraft-browser .recraft-layout button { padding-inline: 6px; }
-}
 
 .recraft-head nav button {
   min-height: 36px;
@@ -385,12 +382,12 @@
   background: var(--rc-bg);
 }
 
-.recraft-launch .recraft-counts button.is-zero {
+.recraft-launch .recraft-counts button:disabled {
   background: transparent;
   opacity: 0.72;
 }
 
-.recraft-launch .recraft-counts button.is-zero b {
+.recraft-launch .recraft-counts button:disabled b {
   color: var(--rc-muted);
   font-weight: 450;
 }
@@ -404,23 +401,14 @@
 .recraft-start { margin-top: 24px; gap: 16px; }
 .recraft-start button.mod-cta { min-width: 148px; min-height: 44px; font-size: var(--rc-body); gap: 21px; }
 
-.recraft-switch {
-  display: inline-flex;
-  padding: 3px;
-  background: var(--rc-track);
-  border: 1px solid color-mix(in srgb, var(--rc-border) 75%, transparent);
-  border-radius: 10px;
-  gap: 2px;
+.recraft-launch .recraft-budget {
+  background: var(--rc-bg);
+  color: var(--rc-muted);
+  min-height: 44px;
+  font-size: var(--rc-small);
 }
 
-.recraft-switch button { padding-inline: 14px; min-height: 32px; }
-.recraft-switch button[aria-pressed="true"] {
-  background: var(--rc-elevated);
-  color: var(--rc-text);
-  box-shadow: var(--rc-shadow-sm);
-  font-weight: 600;
-  border-radius: 7px;
-}
+.recraft-root .recraft-compact-create { display: none; }
 
 .recraft-section-title { margin-bottom: 12px; }
 /* The topic search shares the browser search's shape: one kind of field, one look. */
@@ -697,6 +685,9 @@
 }
 
 .recraft-panel [role="alert"] { color: var(--text-error); font-size: var(--rc-small); }
+.recraft-root button.recraft-draft-more, .recraft-edit-tab { display: none; }
+.is-mobile .recraft-edit-split { display: none; }
+.is-mobile .recraft-edit-tab { display: inline; }
 .recraft-triage .recraft-actions { border-top: 1px solid var(--rc-border); padding-top: 18px; }
 
 .recraft-rewrite-card {
@@ -812,16 +803,10 @@
   .recraft-head .recraft-outline { min-height: 44px; }
   .recraft-launch { padding: 14px 16px 18px; }
   .recraft-launch .recraft-quiet { min-height: 40px; padding-inline: 8px; margin-inline-end: -6px; font-size: var(--rc-small); }
-  .recraft-start { margin-top: 18px; }
-  .recraft-switch, .recraft-start button.mod-cta { width: 100%; }
-  .recraft-root .recraft-launch .recraft-switch button {
-    min-width: 0;
-    padding-inline: 1px;
-    flex: 1;
-    font-size: min(var(--font-ui-smaller), 3.25cqi);
-    min-height: 40px;
-    white-space: nowrap;
-  }
+  .recraft-start { margin-top: 18px; gap: 8px; }
+  .recraft-start button.mod-cta { flex: 1 0 auto; padding-inline: 10px; white-space: nowrap; }
+  .recraft-start button.mod-cta .recraft-icon { display: none; }
+  .recraft-launch .recraft-budget { font-size: 14px; padding-inline: 8px; }
   .recraft-counts { gap: 0; margin-left: -5px; }
   .recraft-launch .recraft-counts button { gap: 3px; font-size: var(--rc-small); padding-inline: 4px; min-height: 40px; }
   .recraft-notices { margin-top: -10px; }
@@ -832,7 +817,18 @@
   .recraft-topic-tools > button { min-height: 40px; }
   .recraft-topic { padding: 14px 12px 10px 14px; }
   .recraft-triage .recraft-layout button { min-height: 40px; }
-  .recraft-triage .recraft-actions > .recraft-row:not(form) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .recraft-triage.is-single .recraft-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--rc-bg);
+    padding-block: 10px calc(12px + var(--rc-footer-inset));
+  }
+  .recraft-triage .recraft-actions > .recraft-row:not(form),
+  .recraft-rewrite-card-actions { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 8px; }
+  .recraft-rewrite-card-actions button { min-height: 44px; padding-inline: 4px; white-space: nowrap; }
+  .recraft-root button.recraft-draft-more { display: inline-flex; min-height: 44px; }
+  .recraft-root button.recraft-draft-secondary, .recraft-root button.recraft-graduate { display: none; }
   .recraft-triage .recraft-actions > .recraft-row:not(form) button { min-height: 44px; border-color: var(--rc-border); }
   .recraft-triage .recraft-actions > .recraft-row:not(form) button.mod-cta { border-color: transparent; }
 }
@@ -870,4 +866,11 @@
 @container recraft (max-width: 640px) {
   .recraft-pair { grid-template-columns: minmax(0, 1fr); }
   .recraft-triage.is-single .recraft-actions .mod-cta { margin-right: 0; }
+}
+
+textarea.recraft-alias-field {
+  width: min(32em, 100%);
+  min-height: 4em;
+  resize: vertical;
+  line-height: 1.5;
 }

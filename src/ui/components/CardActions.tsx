@@ -25,7 +25,7 @@ export function CardActions({ card, host, ready, exclude }: {
     void changeStatus(host, card, status).finally(() => setBusy(false));
   }
   return <button disabled={busy} aria-label="更多操作" title="更多操作" onClick={event => showMenu(event.currentTarget, event, [
-    ...(card.status !== 'active' && ready ? [{ title: card.status === 'draft' ? '启用' : '恢复复习',
+    ...(card.status !== 'active' && ready ? [{ title: card.status === 'draft' ? '加入复习' : '恢复复习',
       icon: 'play', onClick: () => change('active') }] : []),
     ...transitions.filter(([status]) => status !== card.status)
       .map(([status, title, icon]) => ({ title, icon, onClick: () => change(status) })),

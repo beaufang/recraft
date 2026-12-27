@@ -133,8 +133,11 @@
     font-size: var(--rc-small);
     gap: 2px;
   }
-  .recraft-head > nav.recraft-row { width: 100%; justify-content: space-between; }
-  .recraft-head > div.recraft-row { width: 100%; justify-content: flex-end; gap: 6px; }
+  .recraft-head > nav.recraft-row { flex: 1; justify-content: space-between; }
+  .recraft-head > nav.recraft-row button { flex: 1 0 auto; min-width: 44px; }
+  .recraft-head .recraft-compact-create { display: inline-flex; width: 44px; min-height: 44px; }
+  .recraft-head .recraft-create-tools > :is(.recraft-copy-tools, .recraft-destination, .recraft-new) { display: none; }
+  .recraft-head > div.recraft-row { width: auto; }
   .recraft-head nav button { min-height: 44px; }
   .recraft-root .recraft-browser .recraft-original,
   .recraft-root .recraft-browse-hint-btn,
@@ -144,10 +147,4 @@
 @container recraft (max-width: 440px) {
   .recraft-browser .recraft-meta-row { gap: 6px; }
   .recraft-browser .recraft-meta-row .recraft-meta > span:nth-child(2) { display: none; }
-}
-
-@container recraft (max-width: 350px) {
-  .recraft-browse-actions .recraft-icon,
-  .recraft-original .recraft-icon { display: none; }
-  .recraft-browser .recraft-browse-head { gap: 5px; }
 }

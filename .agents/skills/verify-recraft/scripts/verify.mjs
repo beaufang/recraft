@@ -488,10 +488,10 @@ const front = () => see('question without answer', contains('.recraft-question',
   ' && !document.querySelector(".recraft-analysis")');
 const noteFile = name => join(vault, 'Cards', name + '.md');
 // Exercise the actual view and Obsidian's bundled phone styles in the isolated desktop renderer.
-// The simulated viewport is the plugin content area below the native title bar.
-async function phoneViewport(width, height, classes, safe, keyboard = 0) {
+// 390 × 844 CSS pixels, excluding the 111px occupied by the host header.
+async function phoneViewport(classes, safe, keyboard = 0) {
   await verifyIdentity();
-  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844 - 111, deviceScaleFactor: 1, mobile: false });
   await evaluate('(' + function (classes, safe, keyboard) {
     const body = document.body;
     body.classList.remove('theme-light','is-mobile','is-phone','is-android','has-native-chrome',
@@ -540,8 +540,15 @@ const journeys = {
     const android = ['is-android','has-native-chrome','is-floating-nav'];
     await click('.recraft-start .mod-cta','开始复习');
     await front();
-    await phoneViewport(360, 686, android, 18);
+    await phoneViewport(android, 18);
     await checkDock('00-reveal', '.recraft-dock-primary', 1, 98);
+    const primaryTop = element('.recraft-dock-primary') + '.getBoundingClientRect().top';
+    const before = await evaluate(primaryTop);
+    await click('.recraft-dock-primary', '揭晓要点');
+    await see('next reveal stays in place above the navigation', contains('.recraft-dock-primary', '展开解析')
+      + ' && Math.abs(' + primaryTop + ' - ' + before + ') <= 1');
+    await checkDock('00-points', '.recraft-dock-primary', 1, 98);
+    await click('.recraft-dock-secondary button', '收起答案');
     await click('.recraft-dock button','全部展开');
     await see('four ratings',count('.recraft-ratings button:enabled') + '===4');
     await checkDock('00-ratings', '.recraft-ratings button', 4, 98);
@@ -551,20 +558,20 @@ const journeys = {
       element('.recraft-canvas') + '.getBoundingClientRect().bottom');
     const buttons = '.recraft-ratings button';
     await checkDock('01-android', buttons, 4, 98);
-    await phoneViewport(320, 510, android, 24);
-    await checkDock('02-small', buttons, 4, 104);
-    await phoneViewport(390, 720, ['is-floating-nav'], 34);
+    await phoneViewport(android, 24);
+    await checkDock('02-inset', buttons, 4, 104);
+    await phoneViewport(['is-floating-nav'], 34);
     await checkDock('03-floating', buttons, 4, 82);
-    await phoneViewport(360, 686, [...android, 'is-hidden-nav'], 18);
+    await phoneViewport([...android, 'is-hidden-nav'], 18);
     await checkDock('04-hidden', buttons, 4, 18);
-    await phoneViewport(360, 686, ['is-android','has-native-chrome'], 18);
+    await phoneViewport(['is-android','has-native-chrome'], 18);
     await checkDock('04-native', buttons, 4, 98);
-    await phoneViewport(360, 686, android, 18);
+    await phoneViewport(android, 18);
     await click('.recraft-dock .recraft-mobile');
-    await phoneViewport(360, 686, android, 18, 270);
+    await phoneViewport(android, 18, 270);
     await checkDock('05-keyboard', '.recraft-rewrite button', 2, 0);
     await click('.recraft-rewrite button','取消');
-    await phoneViewport(360, 686, android, 18);
+    await phoneViewport(android, 18);
     await homeFromReview();
     await nav('浏览');
     await click('.recraft-layout button','单卡');
@@ -574,7 +581,11 @@ const journeys = {
     await key('Escape','Escape',27);
     await click('.recraft-layout button','列表');
     await click('[aria-label="选择 Retry"]');
-    await checkDock('07-batch', '.recraft-batch button', 4, 98);
+    await click('.recraft-filter-toggle');
+    await checkDock('07-batch', '.recraft-batch button:not(.recraft-batch-direct)', 2, 98);
+    await click('.recraft-batch-menu');
+    await see('batch status actions', contains('.menu','暂缓') + ' && ' + contains('.menu','毕业'));
+    await key('Escape', 'Escape', 27);
   },
   async insights() {
     const trend = () => see('18 of 24 recalled, 12 minutes', [
@@ -644,11 +655,7 @@ const journeys = {
       count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
     await snapshot('07-new');
     await returnFromBrowse();
-    for (const name of ['到期', '短期巩固']) {
-      await click('.recraft-counts button',name);
-      await see(name + ' empty',contains('.recraft-empty','没有符合条件的卡片'));
-      await returnFromBrowse();
-    }
+    await see('empty queues stay on the dashboard', count('.recraft-counts button:disabled') + '===2');
     await click('.recraft-topic-more[aria-label="更多操作：可靠性"]');
     await click('.menu-item','浏览卡片');
     await see('topic: active cards only',count('.recraft-tile') + '===1 && ' + contains('.recraft-tile',question));
@@ -782,8 +789,8 @@ const journeys = {
     assert.equal(JSON.parse(read(join(plugin,'data.json'))).currentProject, '[[Plan]]');
     await command('Open review workspace');
     await see('browser visible again', visible('.recraft-gallery'));
-    await phoneViewport(360, 686, ['is-android','has-native-chrome','is-floating-nav'], 18);
-    await see('phone create button', visible('.recraft-browse-head .recraft-new-more'));
+    await phoneViewport(['is-android','has-native-chrome','is-floating-nav'], 18);
+    await see('phone create button', visible('.recraft-browse-head .recraft-compact-create'));
     await see('phone toolbar uses the visible project filter', contains('.recraft-chips','Plan B')
       + ' && !' + visible('.recraft-browse-head .recraft-destination'));
     await see('project notice dismissed', '!document.querySelector(".notice")');
@@ -791,11 +798,13 @@ const journeys = {
     await returnFromBrowse();
     await click('.recraft-filters button','项目');
     await snapshot('10-phone-projects');
-    await click('.recraft-new-more');
+    await click('.recraft-compact-create');
+    await see('default and AI copy available in creation menu', contains('.menu','为「Plan」新建') + ' && ' +
+      contains('.menu','复制 AI 制卡提示词'));
     await see('default can be cleared in menu', contains('.menu','取消默认制卡项目'));
     await key('Escape','Escape',27);
     await see('menu dismissed', '!document.querySelector(".menu")');
-    await see('default beside create on phone', element('.recraft-head .recraft-create-tools') + '.clientHeight <= 48 && '
+    await see('mobile creation menu fits', element('.recraft-head .recraft-create-tools') + '.clientHeight <= 48 && '
       + element('.recraft-head .recraft-create-tools') + '.scrollWidth <= ' + element('.recraft-head .recraft-create-tools') + '.clientWidth');
     await snapshot('11-phone-default');
     json(join(evidence, 'projects.json'), { note, contextual, ordinary, retry: read(noteFile('Retry')), index: read(noteFile('Index')) });
@@ -804,7 +813,7 @@ const journeys = {
     await click('.recraft-start .mod-cta','开始复习');
     await front(); await snapshot('01-workspace');
     await homeFromReview();
-    await click('.recraft-topic-start','开始复习');
+    await click('.recraft-topic-start','复习此主题');
     await front(); await snapshot('02-topic');
     await homeFromReview();
     await command('Start global review');
@@ -817,7 +826,7 @@ const journeys = {
     await click('.recraft-check input');
     await see('self check',element('.recraft-check input') + '.checked');
     await snapshot('05-check');
-    await click('.recraft-question'); // Release focus from the checkbox before using shortcuts.
+    await see('checklist keeps native focus', visible('.recraft-check input:focus'));
     await key('a','KeyA',65);
     await see('explanation and four ratings',contains('.recraft-analysis',answer) + ' && ' +
       count('.recraft-ratings button:enabled') + '===4');
@@ -825,6 +834,8 @@ const journeys = {
     assert.deepEqual(disk(),JSON.parse(read(join(evidence,'before.json'))),'Premature review write');
     await key('3','Digit3',51);
     await see('card advanced',contains('.recraft-session','稍后巩固') + ' || ' + contains('.recraft-session','本轮已结束'));
+    await see('the pending step is separate from completed work',
+      contains('.recraft-counter','1 / 1') + ' && ' + element('.recraft-progress') + '.value===1');
     await snapshot('07-rated');
     const logs = join(plugin,'logs');
     const shard = await wait('new device log',()=>readdirSync(logs).find(f=>f!=='seed.jsonl' && f.endsWith('.jsonl')));

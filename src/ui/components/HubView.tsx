@@ -100,12 +100,12 @@ function bareName(label: string): string {
 }
 
 function Dashboard({ cards, host, settings, start, editScope, reschedule, identity, navigate, projects }: Props & { projects: Projects }) {
-  const budgetLabel = useId();
   const healthLabel = useId();
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [budget, setBudget] = useState<SessionBudget>(budgets[2]![1]);
+  const [budgetIndex, setBudgetIndex] = useState(2);
+  const [budgetLabel, budget] = budgets[budgetIndex]!;
   const [deleting, setDeleting] = useState<string>();
   const [, refresh] = useState(0);
   useEffect(() => {
@@ -124,6 +124,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
   const topics = summarizeTopics(cards, settings, now, filter === 'tag');
   const { savedScopes } = settings;
   const ready = queue.items.length;
+  const available = budget.kind === 'count' ? Math.min(ready, budget.limit) : ready;
   const waiting = !ready && cards.some(card => !card.fsrsError && card.status === 'active' &&
     !resolveCardPolicy(card, settings).isPausedByScope &&
     (card.fsrs?.state === 'learning' || card.fsrs?.state === 'relearning'));
@@ -157,27 +158,29 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
         <span class="recraft-caption"><Icon name="sun" />
           {now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'long' })}
         </span>
-        {!vacation && <button class="recraft-quiet" aria-pressed={false} onClick={toggleVacation}>
-          <Icon name="pause-circle" />假期模式
-        </button>}
+        {!vacation && <button class="recraft-quiet" aria-label="复习选项" aria-haspopup="menu"
+          onClick={event => showMenu(event.currentTarget, event, [
+            { title: '开启假期模式', icon: 'pause-circle', onClick: toggleVacation },
+          ])}><Icon name="ellipsis" /></button>}
       </div>
       <h1>{vacation ? '复习已暂停' : ready ? '今日聚焦' : !cards.length ? '从第一张卡片开始' :
         waiting ? '稍后再巩固' : '今天的复习已完成'}</h1>
       {vacation ? <p>假期中，所有到期排期与记忆记录都会安全保留，随时可恢复。</p> : ready ? <div class="recraft-counts">
         {([['due', '到期', queue.dueReviewCount], ['short', '短期巩固', queue.shortTermCount],
           ['new', '新卡', queue.newCardCount]] as const).map(([status, label, count]) =>
-          <button key={status} class={count === 0 ? 'is-zero' : undefined} title={'浏览' + label + '卡片'}
+          <button key={status} disabled={!count} title={count ? '浏览' + label + '卡片' : undefined}
             onClick={() => navigate('browse', { status })}>{label}<b>{count}</b>{count > 0 && <Icon name="chevron-right" />}</button>)}
-      </div> : <p>{!cards.length ? '新建一张问答卡，或在笔记里选中文字创建卡片。' :
+      </div> : <p>{!cards.length ? '新建问答卡，或在笔记里选中文字制卡。卡片保存为 Markdown 笔记，可随时编辑。' :
         waiting ? '短期复习还未到时间，也可以提前巩固。' : '没有到期的卡片，可以整理草稿或添加新卡。'}</p>}
       <div class="recraft-row recraft-between recraft-start">
         {vacation ? <button class="mod-cta" onClick={toggleVacation}><Icon name="play" />恢复复习</button>
           : ready || waiting ? <>
-            <span hidden id={budgetLabel}>本轮复习上限</span>
-            <div class="recraft-switch" role="group" aria-labelledby={budgetLabel}>{budgets.map(([label, option]) =>
-              <button key={label} aria-pressed={option === budget} onClick={() => setBudget(option)}>{label}</button>)}</div>
+            <button class="recraft-outline recraft-budget" aria-haspopup="menu"
+              onClick={event => showMenu(event.currentTarget, event, budgets.map(([title], index) => ({
+                title, icon: index === budgetIndex ? 'check' : undefined, onClick: () => setBudgetIndex(index),
+              })))}>本轮上限 · {budgetLabel}<Icon name="chevron-down" /></button>
             <button class="mod-cta" onClick={() => start({ scope: { kind: 'all' }, budget, label: '全部主题' })}>
-              {ready ? '开始复习' : '查看巩固队列'}<Icon name="arrow-right" />
+              {ready ? '开始复习 · ' + available + ' 张' : '查看巩固队列'}<Icon name="arrow-right" />
             </button>
           </> : <button class="mod-cta" onClick={() => host.createCard()}><Icon name="plus" />新建卡片</button>}
       </div>
@@ -293,7 +296,7 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                     ? <button class="recraft-topic-start" onClick={() => setPaused(false)}>恢复复习<Icon name="arrow-right" /></button>
                     : !vacation && due ? <button class="recraft-topic-start"
                       onClick={() => start({ label: topicName(topic), budget, scope: topicScope(topic) })}>
-                      开始复习<Icon name="arrow-right" /></button>
+                      复习此主题<Icon name="arrow-right" /></button>
                     : null}
                   {(project || vacation || (!topic.paused && !due)) &&
                     <button class="recraft-topic-link" onClick={browse}>浏览</button>}

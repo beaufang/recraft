@@ -157,6 +157,8 @@ describe('live review workspace', () => {
     expect(root.querySelector('.recraft-facts')).toBeNull();
     await act(() => button('全部展开').click());
     expect(root.textContent).toContain('secret');
+    expect(root.querySelector('.recraft-facts')).toBeNull();
+    await act(() => button('来源与记忆状态').click());
     expect(root.querySelector('.recraft-facts')).toBeTruthy();
     await act(() => root.querySelector<HTMLInputElement>('.recraft-check input')!.click());
     await act(() => button('收起答案').click());
@@ -325,8 +327,11 @@ describe('live review workspace', () => {
   it('starts a topic with the selected budget and goes quiet on vacation', async () => {
     const view = hub([card('Topic', { tags: ['systems'] })]);
     await act(() => { view.show(); });
-    await act(() => button('5 分钟').click());
-    await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '开始复习')!.click());
+    expect(button('开始复习 · 1 张')).toBeTruthy();
+    expect(button('到期').disabled).toBe(true);
+    await act(() => button('本轮上限').click());
+    await act(() => { menuItem('5 分钟').click!(); });
+    await act(() => [...topicCard('systems').querySelectorAll('button')].find(b => b.textContent === '复习此主题')!.click());
     expect(view.start).toHaveBeenCalledWith(expect.objectContaining({
       label: '#systems', budget: { kind: 'minutes', limit: 5 }, scope: { kind: 'tag', tag: 'systems' },
     }));
@@ -358,7 +363,7 @@ describe('live review workspace', () => {
     const due = topicCard('systems');
     expect(due.children).toHaveLength(3);
     expect(due.querySelector('.recraft-topic-src')?.textContent).toBe('标签分组');
-    expect(due.querySelector('.recraft-topic-start')?.textContent).toBe('开始复习');
+    expect(due.querySelector('.recraft-topic-start')?.textContent).toBe('复习此主题');
     expect(due.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
     expect([...due.querySelectorAll('button')].some(b => b.textContent === '浏览')).toBe(false);
     // The face offers a start instead, so browsing stays one menu step away.
@@ -382,7 +387,7 @@ describe('live review workspace', () => {
     expect(face.querySelector('.recraft-topic-src')?.textContent).toBe('自定义范围 · [[Plan]] #systems');
     expect(face.children).toHaveLength(3);
     expect(face.querySelector('.recraft-topic-stat b')?.classList.contains('is-due')).toBe(true);
-    expect([...face.querySelectorAll('button')].some(b => b.textContent === '开始复习')).toBe(true);
+    expect([...face.querySelectorAll('button')].some(b => b.textContent === '复习此主题')).toBe(true);
   });
 
   it('saves a topic in place instead of adding a duplicate card, then pauses and resumes it', async () => {
@@ -450,7 +455,7 @@ describe('live review workspace', () => {
     expect(submitReview).not.toHaveBeenCalled();
     expect(fm.sr_reps).toBe(1);
     await act(() => button('刷新队列').click());
-    expect(root.querySelector('.recraft-topbar')?.textContent).toContain('0 张');
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('0 / 1');
     expect(root.querySelector('.recraft-ratings')).toBeNull();
   });
 
@@ -495,6 +500,36 @@ describe('live review workspace', () => {
     expect(root.querySelector('input[aria-label="修订批注"]')).toBeTruthy();
   });
 
+  it('keeps Space local to the checklist and allows expanding with A', async () => {
+    const { session, readCardMarkdown } = fixture();
+    readCardMarkdown.mockResolvedValue('Q\n\n---\n\n## 要点\n- first\n\n## 解析\nanswer');
+    await session();
+    await act(() => { key(' '); });
+    const box = root.querySelector<HTMLInputElement>('.recraft-check input')!;
+    await act(() => { box.focus(); box.click(); });
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    await act(() => { box.dispatchEvent(space); });
+    expect(space.defaultPrevented).toBe(false);
+    expect(root.querySelector('.recraft-analysis')).toBeNull();
+    await act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); });
+    expect(root.querySelector('.recraft-analysis')?.textContent).toContain('answer');
+    expect(box.checked).toBe(true);
+  });
+
+  it('ignores repeat taps at the reveal position without delaying a deliberate rating elsewhere', async () => {
+    const { session, submitReview } = fixture();
+    await session();
+    const tap = (target: Element, clientX: number) => act(() => {
+      target.dispatchEvent(new dom.MouseEvent('click', { detail: 1, clientX, clientY: 700, bubbles: true }) as unknown as MouseEvent);
+    });
+    await tap(root.querySelector('.recraft-dock-primary')!, 215);
+    const ratings = root.querySelectorAll('.recraft-ratings button');
+    await tap(ratings[2]!, 218);
+    expect(submitReview).not.toHaveBeenCalled();
+    await tap(ratings[0]!, 60);
+    expect(submitReview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ grade: 1 }));
+  });
+
   it('keeps rapid key-point checks intact and adds calibration state when all points are checked', async () => {
     const { session, readCardMarkdown } = fixture();
     readCardMarkdown.mockResolvedValue('Q\n\n---\n\n## 要点\n- first\n- second\n\n## 解析\nanswer');
@@ -505,6 +540,37 @@ describe('live review workspace', () => {
     await act(() => { boxes[0]!.click(); boxes[1]!.click(); });
     expect(root.textContent).toContain('命中 2 / 2');
     expect(root.querySelector('.recraft-ratings')?.classList.contains('is-all-hit')).toBe(true);
+  });
+
+  it('separates waiting steps from ready work and extends by the available count', async () => {
+    const { props } = fixture();
+    const cards = [card('First'), card('Second'), card('Third')];
+    const host = { ...props.host, submitReview: async (input: SubmitReviewInput) => {
+      const result = applyReview(input.previous, input.cardPath, input.grade, new Date());
+      const i = cards.findIndex(c => c.path === input.cardPath);
+      cards[i] = { ...cards[i]!, fsrs: result.nextState };
+      return result;
+    } };
+    const display = () => act(async () => {
+      render(<ReviewSessionView {...props} host={host} cards={[...cards]} home={vi.fn()}
+        options={{ scope: { kind: 'all' }, label: 'Test', budget: { kind: 'count', limit: 1 } }} />, root);
+      await Promise.resolve();
+    });
+    await display();
+    await act(async () => { await Promise.resolve(); });
+    await act(() => button('揭晓答案').click());
+    await act(async () => { key('3'); await Promise.resolve(); });
+    await display();
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('1 / 1');
+    expect(root.textContent).toContain('另有 1 张稍后巩固');
+    await act(async () => { button('再来 2 张').click(); await Promise.resolve(); });
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('1 / 3');
+    await act(async () => { await Promise.resolve(); });
+    await act(() => button('揭晓答案').click());
+    await act(async () => { key('4'); await Promise.resolve(); });
+    await display();
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('2 / 3');
+    expect(root.querySelector<HTMLProgressElement>('progress')?.value).toBeCloseTo(2 / 3);
   });
 
   it('undoes the last rating with Z and brings the card back without losing session progress integrity', async () => {
@@ -527,7 +593,7 @@ describe('live review workspace', () => {
     await flush();
     expect(undoReview).toHaveBeenCalledTimes(1);
     expect(root.textContent).not.toContain('已记为「记得」');
-    expect(root.querySelector('.recraft-topbar')?.textContent).toContain('0 张');
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('0 / 2');
   });
 
   it('renders plain-body drafts without blank rows, avoids nested button inside label, and supports triage shortcuts', async () => {
@@ -913,7 +979,16 @@ describe('card gallery and list', () => {
   const flush = () => act(async () => { await Promise.resolve(); });
   const tiles = () => [...root.querySelectorAll('.recraft-tile')];
 
-  it('routes each dashboard total to its exact queue subset and keeps zero-count buckets accessible', async () => {
+  it('offers creation instead of filtering an empty library', async () => {
+    const { props } = fixture();
+    const createCard = vi.fn();
+    await act(() => { render(<BrowseView {...props} host={{ ...props.host, createCard }} cards={[]} home={vi.fn()} />, root); });
+    expect(root.querySelector('input[type=search]')).toBeNull();
+    await act(() => button('新建卡片').click());
+    expect(createCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes each dashboard total to its exact queue subset and disables empty buckets', async () => {
     const { props, submitReview } = fixture();
     const cards = [
       card('Due', { fsrs: review({ due: '2020-01-01T00:00:00Z' }) }),
@@ -921,7 +996,8 @@ describe('card gallery and list', () => {
       card('New', { tags: ['systems'] }), card('Draft', { status: 'draft' }),
     ];
     await act(() => { render(<RecraftApp {...props} cards={cards} />, root); });
-    for (const [label, filter, count] of [['到期', 'due', 1], ['短期巩固', 'short', 0], ['新卡', 'new', 1]] as const) {
+    expect(button('短期巩固').disabled).toBe(true);
+    for (const [label, filter, count] of [['到期', 'due', 1], ['新卡', 'new', 1]] as const) {
       await act(() => button(label).click());
       await flush();
       expect(root.querySelector('.recraft-chips')?.textContent).toContain(label);
@@ -1103,12 +1179,13 @@ describe('card gallery and list', () => {
     await flush();
     await act(() => button('列表').click());
     for (const tile of tiles()) await act(() => tile.querySelector('input')!.click());
-    await act(() => button('启用').click());
+    await act(() => button('更改状态').click());
+    await act(() => { menuItem('加入复习').click!(); });
     await flush();
     expect(vi.mocked(props.host.updateCardStatus).mock.calls).toEqual([
       ['Ready.md', 'active', undefined, { id: 'id-Ready', status: 'draft', note: '' }],
     ]);
-    expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 1 张，1 张缺少问题未启用');
+    expect(root.querySelector('.recraft-batch.is-status')?.textContent).toContain('已处理 1 张，1 张缺少问题，未加入复习');
   });
 
   it('keeps undo available when the last result leaves the filtered list', async () => {
@@ -1212,6 +1289,32 @@ describe('insights and touch workflows', () => {
     expect(root.textContent).toContain('2 / 2');
     await act(() => button('上一张').click());
     expect(root.textContent).toContain('1 / 2');
+  });
+
+  it('marks a difficult active card for revision only on explicit save, never from history alone', async () => {
+    const { props, host, updateCardStatus, submitReview } = fixture();
+    const readHistory = async () => ({
+      entries: [1, 2, 3].map(i => ({
+        cardId: 'card-1', cardPath: 'Test.md', rating: 1 as const, state: 'review' as const,
+        elapsedDays: 1, scheduledDays: 2, durationMs: 2000, ts: new Date(Date.now() - i * 86400000).toISOString(),
+      })), files: 1, failed: 0, conflicts: 0, duplicates: 0, invalid: 0, legacy: 0,
+    });
+    await act(() => { render(<RecraftApp {...props} host={{ ...host, readHistory }} />, root); });
+    await act(() => button('洞察').click());
+    await flush();
+    await act(() => root.querySelector<HTMLButtonElement>('.rc-case > button')!.click());
+    await act(() => button('标待改').click());
+    const input = root.querySelector<HTMLInputElement>('.rc-case input')!;
+    await act(() => {
+      input.value = '补充案例';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(updateCardStatus).not.toHaveBeenCalled();
+    await act(() => button('转入待改').click());
+    await flush();
+    expect(updateCardStatus).toHaveBeenCalledExactlyOnceWith('Test.md', 'rewrite', '补充案例',
+      { id: 'card-1', status: 'active', note: '' });
+    expect(submitReview).not.toHaveBeenCalled();
   });
 
   it('reads history on demand, drills into a calendar day and opens the current path without writes', async () => {

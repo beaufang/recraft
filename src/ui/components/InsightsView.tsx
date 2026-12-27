@@ -5,7 +5,8 @@ import {
 } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { CardAnswer } from './CardGallery';
-import { markdownProps, useCardContent, useParsedCards } from './CardContent';
+import { statuses } from './CardActions';
+import { markdownProps, RewriteForm, useCardContent, useParsedCards } from './CardContent';
 import { dateLabel, duration, InsightChart, percent } from './InsightChart';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
@@ -21,18 +22,32 @@ function DifficultCard({ workspace, item }: { workspace: WorkspaceProps; item: I
   const { card } = item;
   const parsed = useCardContent(workspace, card);
   const [open, setOpen] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  function markForRewrite(note: string) {
+    if (busy || card.status !== 'active') return;
+    setBusy(true);
+    void workspace.host.updateCardStatus(card.path, 'rewrite', note || undefined, {
+      id: card.id, status: card.status, note: card.note ?? '',
+    }).then(saved => { if (saved) setWriting(false); }).finally(() => setBusy(false));
+  }
   return <div class="rc-case">
     <button onClick={() => setOpen(!open)} aria-expanded={open}>
       {parsed ? <MarkdownBlock {...markdownProps(workspace, card.path)} markdown={parsed.question} />
         : <span>{card.title}</span>}<Icon name={open ? 'chevron-up' : 'chevron-down'} />
     </button>
-    <small>{item.attempts} 次长期复习中忘了 {item.missed} 次</small>
+    <small>{statuses[card.status]} · {item.attempts} 次长期复习中忘了 {item.missed} 次</small>
     {open && <section>
       {parsed ? <CardAnswer parsed={parsed} path={card.path} host={workspace.host} app={workspace.app} />
         : <p>暂时无法读取卡片。</p>}
-      <button class="recraft-outline rc-case-edit" onClick={() => void workspace.host.openCardForEdit(card.path)}>
-        <Icon name="square-pen" />修改原卡
-      </button>
+      {writing && card.status === 'active'
+        ? <RewriteForm busy={busy} save={markForRewrite} cancel={() => setWriting(false)} />
+        : <div class="recraft-row rc-case-edit">
+          <button class="recraft-outline" onClick={() => void workspace.host.openCardForEdit(card.path)}>
+            <Icon name="square-pen" />编辑原卡
+          </button>
+          {card.status === 'active' && <button onClick={() => setWriting(true)}>标待改</button>}
+        </div>}
     </section>}
   </div>;
 }
@@ -94,7 +109,7 @@ function Topics({ report, workspace, selected, select, focus }: ReportProps & {
         value={query} onInput={e => { setQuery(e.currentTarget.value); setLimit(8); }} />
     </label>}
     <div class="rc-matrix">
-      <div><span>主题</span><span>记录用时</span><span>实际保持率</span></div>
+      <div><span>主题</span><span>记录用时</span><span>长期保持率</span></div>
       {filtered.slice(0, limit).map(t => {
         const info = formatTopicLabel(t.name);
         return <button key={t.key} aria-pressed={selected === t.key} title={t.name} onClick={() => select(t.key)}>

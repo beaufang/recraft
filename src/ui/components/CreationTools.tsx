@@ -52,7 +52,25 @@ export function CreationTools({ app, host, settings, projects, context }: Pick<W
     picker.setPlaceholder('搜索项目，选择后立即新建卡片');
     picker.open();
   }
+  const copyOptions = [
+    { title: '复制 AI 制卡提示词', icon: 'clipboard-copy', onClick: () => void host.copyAiSpec() },
+    { title: '复制 Markdown 格式规范', icon: 'file-code', onClick: () => void host.copyAiSpec('format') },
+  ];
+  const projectOptions = [
+    { title: '新建普通卡片（不关联项目）', icon: 'plus', onClick: () => host.createCard('') },
+    ...choices.slice(0, 5).map(value => ({
+      title: '为「' + projectName(value) + '」新建', icon: starred(value) ? 'star' : 'folder',
+      onClick: () => host.createCard(value),
+    })),
+    { title: '搜索项目…', icon: 'search', onClick: search },
+    ...(settings.currentProject ? [{ title: '取消默认制卡项目', icon: 'folder-minus', onClick: clear }] : []),
+  ];
   return <div class={'recraft-row recraft-create-tools' + (name && !context ? ' has-default' : '')}>
+    <button class="recraft-compact-create" aria-label="新建与制卡选项" aria-haspopup="menu"
+      onClick={event => showMenu(event.currentTarget, event, [
+        { title, icon: 'plus', onClick: () => host.createCard(context) },
+        ...(choices.length ? projectOptions : []), ...copyOptions,
+      ])}><Icon name="plus" /></button>
     <span hidden id={copyLabel}>外部 AI 制卡</span>
     <div class="recraft-copy-tools" role="group" aria-labelledby={copyLabel}>
       <button class="recraft-tool" aria-label="复制 AI 制卡提示词" title="复制 AI 制卡提示词"
@@ -60,10 +78,7 @@ export function CreationTools({ app, host, settings, projects, context }: Pick<W
         <Icon name="clipboard-copy" /><span>复制 AI 制卡提示词</span>
       </button>
       <button class="recraft-copy-more" aria-label="更多复制选项" aria-haspopup="menu" onClick={event =>
-        showMenu(event.currentTarget, event, [
-          { title: '复制 AI 制卡提示词', icon: 'clipboard-copy', onClick: () => void host.copyAiSpec() },
-          { title: '复制 Markdown 格式规范', icon: 'file-code', onClick: () => void host.copyAiSpec('format') },
-        ])}><Icon name="chevron-down" /></button>
+        showMenu(event.currentTarget, event, copyOptions)}><Icon name="chevron-down" /></button>
     </div>
     {name && <div class="recraft-destination" title={(context ? '浏览中的项目' : '默认制卡项目') + ' · ' + name}>
       <Icon name="folder" /><span>{name}</span>
@@ -75,15 +90,7 @@ export function CreationTools({ app, host, settings, projects, context }: Pick<W
         <Icon name="plus" /><span>新建卡片</span>
       </button>
       {choices.length > 0 && <button class="recraft-outline recraft-new-more" aria-label="选择制卡项目"
-        title="选择制卡项目" aria-haspopup="menu" onClick={event => showMenu(event.currentTarget, event, [
-          { title: '新建普通卡片（不关联项目）', icon: 'plus', onClick: () => host.createCard('') },
-          ...choices.slice(0, 5).map(value => ({
-            title: '为「' + projectName(value) + '」新建', icon: starred(value) ? 'star' : 'folder',
-            onClick: () => host.createCard(value),
-          })),
-          { title: '搜索项目…', icon: 'search', onClick: search },
-          ...(settings.currentProject ? [{ title: '取消默认制卡项目', icon: 'folder-minus', onClick: clear }] : []),
-        ])}><Icon name="chevron-down" /></button>}
+        title="选择制卡项目" aria-haspopup="menu" onClick={event => showMenu(event.currentTarget, event, projectOptions)}><Icon name="chevron-down" /></button>}
     </div>
   </div>;
 }

@@ -143,7 +143,7 @@ export function BrowseView(props: WorkspaceProps & {
   }
   return <main class="recraft-session recraft-browser">
     {!single && props.navigate && <WorkspaceHeader cards={cards} tab="browse" navigate={props.navigate} tools={tools} className="recraft-browser-nav" />}
-    {!single && <header class="recraft-row recraft-browse-head">
+    {!single && cards.length > 0 && <header class="recraft-row recraft-browse-head">
       {!props.navigate && <button onClick={home}>
         <Icon name="arrow-left" />返回
       </button>}
@@ -174,6 +174,18 @@ export function BrowseView(props: WorkspaceProps & {
         </label>
         <button class="recraft-outline recraft-filter-toggle" aria-expanded={filtering}
           onClick={() => setFiltering(!filtering)}><Icon name="sliders-horizontal" />筛选{count > 0 && ' ' + count}</button>
+        <div class="recraft-select recraft-sort-compact">
+          <select aria-label="排序方式" value={sort + (descending ? '-' : '+')} onChange={event => {
+            const value = event.currentTarget.value;
+            setSort(value.slice(0, -1) as SortField);
+            setDescending(value.endsWith('-'));
+          }}>
+            {Object.entries(sortNames).flatMap(([id, name]) => [
+              <option value={id + '+'}>{name} ↑</option>, <option value={id + '-'}>{name} ↓</option>,
+            ])}
+          </select>
+          <Icon name="chevron-down" />
+        </div>
         <div class="recraft-select recraft-sort">
           <Icon name="arrow-up-down" />
           <select aria-label="排序依据" value={sort} onChange={event => {
@@ -239,8 +251,9 @@ export function BrowseView(props: WorkspaceProps & {
       card={current} index={index} count={list.length} move={move} openOriginal={openOriginal} back={() => setSingle(false)} />
       : !searching && <EmptyState icon={cards.length ? 'search-x' : 'layers'}
         title={cards.length ? '没有符合条件的卡片' : '还没有卡片'}
-        description={cards.length ? '试试调整搜索词或清除当前筛选条件。' : '新建一张闪卡，或在笔记中划词创建卡片。'}>
-        {cards.length > 0 && <button class="mod-cta" onClick={clearFilters}>查看全部卡片</button>}
+        description={cards.length ? '试试调整搜索词或清除当前筛选条件。' : '新建一张问答卡，保存为 Markdown 笔记，可随时编辑。'}>
+        {cards.length > 0 ? <button class="mod-cta" onClick={clearFilters}>清除筛选</button>
+          : <button class="mod-cta" onClick={() => props.host.createCard()}><Icon name="plus" />新建卡片</button>}
         <button class="recraft-outline" onClick={home}>返回</button>
       </EmptyState>}
   </main>;
@@ -315,7 +328,7 @@ function BrowseCard(props: WorkspaceProps & {
           {revealed && <button class="recraft-outline recraft-browse-context-btn" aria-expanded={context}
             onClick={() => setContext(!context)}>
             <Icon name="network" />来源与记忆状态<Icon name={context ? 'chevron-up' : 'chevron-down'} /></button>}
-          {revealed && context && <ContextFacts {...props} expanded
+          {revealed && context && <ContextFacts {...props}
             retention={resolveCardPolicy(card, props.settings).effectiveRetention} />}
         </> : <p>{parsed === null ? '无法读取卡片，请切换到下一张。' : '正在读取…'}</p>}
       </article>

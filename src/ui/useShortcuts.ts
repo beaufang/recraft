@@ -19,7 +19,9 @@ export function useShortcuts({ app, host }: WorkspaceProps, handle: (key: string
       if (target?.instanceOf(Element)) {
         const browseToggle = target.closest('.recraft-browser input[type="checkbox"]');
         if (browseToggle && (key === ' ' || key === 'enter')) return;
-        if (!browseToggle && target.closest(
+        const selfCheck = target.closest('.recraft-review .recraft-check input[type="checkbox"]');
+        if (selfCheck && (key === ' ' || key === 'enter')) return;
+        if (!selfCheck && !browseToggle && target.closest(
           'input, textarea, select, [contenteditable], [role="textbox"], .cm-editor, .menu, .suggestion-container',
         )) return;
         if ((key === ' ' || key === 'enter') && target.closest('button, a[href], summary, [role="button"]')) {

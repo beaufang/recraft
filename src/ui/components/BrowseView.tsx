@@ -12,14 +12,14 @@ import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
 import { CardAnswer, CardGallery } from './CardGallery';
 import { buckets, sortNames, useBrowseCards, type SortField } from './useBrowseCards';
-import { CardActions, statuses } from './CardActions';
+import { CardActions, CardStar, statuses } from './CardActions';
 import { ContextFacts } from './ContextFacts';
 import { EmptyState } from './EmptyState';
 
 export interface BrowseMemory {
   matches?: ReadonlySet<string>;
   topic?: string; status?: string; folder?: string; query?: string; sort?: SortField; descending?: boolean;
-  filtering?: boolean; fullText?: boolean; layout?: 'cards' | 'list'; path?: string; single?: boolean; keep?: boolean;
+  onlyHigh?: boolean; filtering?: boolean; fullText?: boolean; layout?: 'cards' | 'list'; path?: string; single?: boolean; keep?: boolean;
 }
 
 export function BrowseView(props: WorkspaceProps & {
@@ -38,6 +38,7 @@ export function BrowseView(props: WorkspaceProps & {
   const [filtering, setFiltering] = useState(memory.filtering ?? false);
   const [folder, setFolder] = useState(memory.folder ?? '');
   const [query, setQuery] = useState(memory.query ?? '');
+  const [onlyHigh, setOnlyHigh] = useState(memory.onlyHigh ?? false);
   const [fullText, setFullText] = useState(memory.fullText ?? false);
   const [sort, setSort] = useState<SortField>(memory.sort ?? 'due');
   const [descending, setDescending] = useState(memory.descending ?? false);
@@ -51,7 +52,7 @@ export function BrowseView(props: WorkspaceProps & {
     return () => timer.unload();
   }, []);
   useLayoutEffect(() => {
-    Object.assign(memory, { topic, status, layout, single, keep, filtering, folder, query, sort, descending, fullText, path });
+    Object.assign(memory, { topic, status, layout, single, keep, filtering, folder, query, sort, descending, fullText, onlyHigh, path });
   });
   useShortcuts(props, key => {
     if (single) return false;
@@ -98,7 +99,7 @@ export function BrowseView(props: WorkspaceProps & {
     }
     return [...paths].sort();
   }, [cards]);
-  const { list, searching } = useBrowseCards(props, { scope, status, folder, query, fullText, sort, descending }, memory.matches, now);
+  const { list, searching } = useBrowseCards(props, { scope, status, folder, query, onlyHigh, fullText, sort, descending }, memory.matches, now);
   useLayoutEffect(() => {
     if (!searching) memory.matches = query.trim() ? new Set(list.map(card => card.path)) : undefined;
   }, [list, searching, query]);
@@ -113,6 +114,7 @@ export function BrowseView(props: WorkspaceProps & {
     { label: topic && (topics.get(topic)?.label ?? '范围已移除'), remove: () => setTopic('') },
     { label: status && Object.entries({ ...buckets, ...statuses }).find(([id]) => id === status)?.[1], remove: () => setStatus('') },
     { label: folder === '/' ? '根目录' : folder, remove: () => setFolder('') },
+    { label: onlyHigh ? '仅看重点' : '', remove: () => setOnlyHigh(false) },
     { label: fullText ? '含答案和提示' : '', remove: () => setFullText(false) },
     { label: query.trim(), remove: () => setQuery('') },
   ].filter(chip => chip.label);
@@ -120,8 +122,9 @@ export function BrowseView(props: WorkspaceProps & {
     setDescending(sort === field ? !descending : field === 'created' || field === 'modified');
     setSort(field);
   }
-  const count = [scope, status, folder, fullText].filter(Boolean).length;
+  const count = [scope, status, folder, onlyHigh, fullText].filter(Boolean).length;
   function clearFilters() {
+    setOnlyHigh(false);
     setFullText(false);
     setStatus('');
     setTopic('');
@@ -234,6 +237,8 @@ export function BrowseView(props: WorkspaceProps & {
           </select>
           <Icon name="chevron-down" />
         </div>
+        <label class="recraft-row recraft-only-high"><input type="checkbox" checked={onlyHigh}
+          onChange={e => { setOnlyHigh(e.currentTarget.checked); setPath(''); }} />仅看重点</label>
         <label class="recraft-row recraft-fulltext"><input type="checkbox" checked={fullText}
           onChange={e => setFullText(e.currentTarget.checked)} />搜索答案和提示</label>
         {chips.length > 0 && <button class="recraft-clear" onClick={clearFilters}>清除全部</button>}
@@ -294,6 +299,7 @@ function BrowseCard(props: WorkspaceProps & {
       <button onClick={props.back} aria-label="返回列表"><Icon name="arrow-left" /><span>返回列表</span></button>
       <span class="recraft-counter" aria-live="polite">{index + 1} / {count}</span>
       <div class="recraft-row">
+        <CardStar card={card} host={props.host} />
         <button aria-keyshortcuts="O" aria-label="查看原文" title="查看原文 (O)" onClick={props.openOriginal}>
           <Icon name="file-text" /><span>查看原文</span><kbd>O</kbd>
         </button>

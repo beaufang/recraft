@@ -623,6 +623,43 @@ const journeys = {
     await trend();
     await snapshot('06-command');
   },
+  async priority() {
+    const original = read(noteFile('Retry'));
+    const starred = () => /^sr_priority: high$/m.test(read(noteFile('Retry')));
+    await nav('浏览');
+    await click('input[aria-label="搜索问题、文件名或标签"]');
+    await type('抖动');
+    await see('one result', count('.recraft-tile') + '===1 && ' + contains('.recraft-tile', question));
+    await click('.recraft-tile .recraft-star[aria-pressed="false"]');
+    await wait('priority persisted', starred);
+    await click('.recraft-clear', '清除全部');
+    await see('all four cards', count('.recraft-tile') + '===4');
+    await click('.recraft-filter-toggle');
+    await click('.recraft-only-high input');
+    await see('only one starred card', count('.recraft-tile') + '===1 && ' + contains('.recraft-tile', question));
+    await snapshot('01-starred');
+    await click('.recraft-layout button', '列表');
+    await see('list star', visible('.is-list .recraft-star[aria-pressed="true"]'));
+    await click('[aria-label="单卡浏览"]');
+    await see('single star', visible('.recraft-single-head .recraft-star[aria-pressed="true"]'));
+    await click('.recraft-single-head [aria-label="返回列表"]');
+    await click('.recraft-quick-review');
+    await front();
+    await snapshot('02-starred-review');
+    await click('.recraft-topbar .recraft-star[aria-pressed="true"]');
+    await wait('priority removed', () => !read(noteFile('Retry')).includes('sr_priority'));
+    await front();
+    await click('.recraft-topbar [aria-label="返回"]');
+    await see('filter still active', contains('.recraft-empty', '没有符合条件的卡片'));
+    await click('.recraft-empty button', '清除筛选');
+    await see('all four cards again', count('.recraft-tile') + '===4');
+    await click('.is-list .recraft-tile:has([aria-label="选择 Retry"]) .recraft-star');
+    await wait('priority restored', starred);
+    const result = read(noteFile('Retry'));
+    assert.equal(result.split('---\n').slice(2).join('---\n'), original.split('---\n').slice(2).join('---\n'));
+    assert.deepEqual(result.match(/^sr_.*$/gm).sort(), [...original.match(/^sr_.*$/gm), 'sr_priority: high'].sort());
+    await snapshot('03-list');
+  },
   async browse() {
     const gallery = () => see('four cards, no answers', count('.recraft-tile') + '===4 && ' +
       contains('.recraft-gallery',question) + ' && !document.querySelector(".recraft-gallery .recraft-analysis")');
@@ -920,6 +957,10 @@ const journeys = {
     const createdText = read(join(vault, createdName));
     assert.match(createdText, /tags:\s+- "可靠性"/);
 
+    await click('.workspace-leaf.mod-active .recraft-star[aria-pressed="false"]');
+    await wait('new draft starred', () => /^sr_priority: high$/m.test(read(join(vault, createdName))));
+    await snapshot('01-starred-draft');
+
     // 2. Add existing card (Index) to tag topic
     await command('Open review workspace');
     await hub();
@@ -961,6 +1002,7 @@ const journeys = {
 
     // 4. Note-page flashcard preview: hidden on plain notes, visible on cards, opens split preview & command preview
     await openNote('Plain', 'Notes/Plain.md');
+    await see('no star on plain note', '!document.querySelector(".workspace-leaf.mod-active .recraft-star")');
     await see('no preview action on plain note', '!document.querySelector(".workspace-leaf.mod-active .recraft-note-preview-action")');
     await openNote('Retry', 'Cards/Retry.md');
     await see('header preview action on card', visible('.workspace-leaf.mod-active .recraft-note-preview-action'));
@@ -1008,7 +1050,7 @@ async function run(feature) {
     json(join(evidence,'after.json'),after);
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k]).sort();
     record('disk-check', { feature, changed });
-    const expected = { drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
+    const expected = { priority: ['Cards/Retry.md'], drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
     if (feature === 'topic-preview') {
     mkdirSync(join(vault, 'Notes'), { recursive: true });
     writeFileSync(join(vault, 'Notes', 'Plain.md'), '# Plain Note\n\nNot a flashcard.\n');

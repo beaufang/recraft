@@ -77,6 +77,28 @@ describe('review queue', () => {
     expect(buildReviewQueue(cards, settings, now, { scope: { kind: 'saved', scopeId: 'hold' } }).items).toEqual([]);
   });
 
+  it('allocates limited slots to eligible stars without changing FSRS targets or scope priority', () => {
+    const star = card('z', { priority: 'high', tags: ['later'], fsrs: review() });
+    const other = card('a', { tags: ['focus'], fsrs: review() });
+    const cards = [other, star, fresh, card('starred new', { priority: 'high' }),
+      card('future', { priority: 'high', fsrs: review({ due: new Date(2027, 0, 1).toISOString() }) }),
+      card('paused', { priority: 'high', tags: ['hold'] }), card('draft', { priority: 'high', status: 'draft' })];
+    const queue = buildReviewQueue(cards, settings, now, { budget: { kind: 'count', limit: 1 } });
+    expect(queue.items.map(item => item.card)).toEqual([star]);
+    expect(queue.items[0]).toMatchObject({ effectiveRetention: 0.9, priority: 'low' });
+    expect(queue).toMatchObject({ dueReviewCount: 2, newCardCount: 2 });
+    expect(buildReviewQueue(cards, settings, now).items.map(item => item.card.title))
+      .toEqual(['z', 'starred new', 'a', 'fresh']);
+  });
+
+  it('keeps due learning steps first and respects existing urgency among starred cards', () => {
+    const star = card('star', { priority: 'high', fsrs: review() });
+    const learn = card('learn', { priority: 'high', fsrs: step.fsrs });
+    const focus = card('focus', { priority: 'high', fsrs: review(), tags: ['focus'] });
+    const queue = buildReviewQueue([star, due, learn, focus, step], settings, now);
+    expect(queue.items.map(item => item.card)).toEqual([learn, step, focus, star, due]);
+  });
+
   it('applies only count budgets at build time without shrinking pool totals', () => {
     const cards = [step, due, overdue, fresh];
     const queue = buildReviewQueue(cards, settings, now, { budget: { kind: 'count', limit: 2 } });

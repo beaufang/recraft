@@ -1,53 +1,59 @@
 import { MarkdownView, type App, type TFile, type WorkspaceLeaf } from 'obsidian';
+import type { CardRecord } from '../core';
 
-/**
- * Adds a native view header action button on flashcard Markdown notes so the user
- * can open a split-pane Recraft preview right beside the editor.
- */
 export class NotePreviewActions {
-  private readonly buttons = new WeakMap<MarkdownView, HTMLElement>();
-  private readonly tracked = new Set<HTMLElement>();
+  private readonly buttons = new Map<MarkdownView, { preview: HTMLElement; star: HTMLElement }>();
 
   constructor(
     private readonly app: App,
-    private readonly isCard: (path: string) => boolean,
+    private readonly getCard: (path: string) => CardRecord | undefined,
+    private readonly onPriority: (card: CardRecord) => void,
     private readonly onPreview: (file: TFile, leaf: WorkspaceLeaf) => void,
   ) {}
 
   syncView(view: MarkdownView): void {
-    const previous = this.buttons.get(view);
-    if (previous && previous.isConnected === false) {
+    const card = view.file && this.getCard(view.file.path);
+    let actions = this.buttons.get(view);
+    if (actions && (!card || !actions.preview.isConnected || !actions.star.isConnected)) {
+      actions.preview.remove();
+      actions.star.remove();
       this.buttons.delete(view);
-      this.tracked.delete(previous);
+      actions = undefined;
     }
-    const existing = this.buttons.get(view);
-    const file = view.file;
-    const eligible = !!file && this.isCard(file.path);
-    if (eligible && !existing) {
-      if (typeof view.addAction !== 'function') return;
-      const button = view.addAction('layers', '分栏预览闪卡', () => {
-        const current = view.file;
-        if (current && this.isCard(current.path)) this.onPreview(current, view.leaf);
+    if (!card) return;
+    if (!actions) {
+      const preview = view.addAction('layers', '分栏预览闪卡', () => {
+        const file = view.file;
+        if (file && this.getCard(file.path)) this.onPreview(file, view.leaf);
       });
-      button.addClass?.('recraft-note-preview-action');
-      this.buttons.set(view, button);
-      this.tracked.add(button);
-    } else if (!eligible && existing) {
-      existing.remove();
-      this.buttons.delete(view);
-      this.tracked.delete(existing);
+      preview.addClass('recraft-note-preview-action');
+      const star = view.addAction('star', '标记重点', () => {
+        const current = view.file && this.getCard(view.file.path);
+        if (current) this.onPriority(current);
+      });
+      star.addClass('recraft-star');
+      actions = { preview, star };
+      this.buttons.set(view, actions);
     }
+    actions.star.setAttribute('aria-pressed', String(card.priority === 'high'));
+    actions.star.setAttribute('aria-label', card.priority ? '取消重点' : '标记重点');
   }
 
   syncAll(): void {
     if (typeof this.app.workspace.iterateAllLeaves !== 'function') return;
+    for (const [view, { preview, star }] of this.buttons) {
+      if (!preview.isConnected && !star.isConnected) this.buttons.delete(view);
+    }
     this.app.workspace.iterateAllLeaves(leaf => {
       if (leaf.view instanceof MarkdownView) this.syncView(leaf.view);
     });
   }
 
   destroy(): void {
-    for (const button of this.tracked) button.remove();
-    this.tracked.clear();
+    for (const { preview, star } of this.buttons.values()) {
+      preview.remove();
+      star.remove();
+    }
+    this.buttons.clear();
   }
 }

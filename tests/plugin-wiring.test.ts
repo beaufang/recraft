@@ -142,6 +142,23 @@ describe('plugin host', () => {
     }
   });
 
+  it('writes and removes only sr_priority, guarding against stale clicks and replaced notes', async () => {
+    const { host, diskFm, append } = await setup({ initial: { sr_retention: 0.94, project: 'Project' } });
+    const original = { ...diskFm };
+    const card = host.getCards()[0]!;
+    await host.toggleCardPriority(card);
+    expect(diskFm).toEqual({ ...original, sr_priority: 'high' });
+    expect(host.getCards()[0]?.priority).toBe('high');
+    await host.toggleCardPriority(card);
+    expect(diskFm.sr_priority).toBe('high');
+    await host.toggleCardPriority(host.getCards()[0]!);
+    expect(diskFm).toEqual(original);
+    diskFm.sr_id = 'replacement';
+    await host.toggleCardPriority(card);
+    expect(diskFm).not.toHaveProperty('sr_priority');
+    expect(append).not.toHaveBeenCalled();
+  });
+
   it('indexes and reads without a write, then records exactly one rating and logs it on this device', async () => {
     const { host, processFrontMatter, append, input } = await setup();
     expect(host.getCards()).toHaveLength(1);
@@ -549,6 +566,7 @@ describe('plugin host', () => {
     const cardFm: Record<string, unknown> = { sr_id: 'c-1', sr_status: 'active' };
     const wsListeners = new Map<string, (...args: unknown[]) => void>();
     const actionBtn = { remove: vi.fn(), addClass: vi.fn(), isConnected: true };
+    const starBtn = { ...actionBtn, remove: vi.fn(), setAttribute: vi.fn() };
     let headerClick: (() => void) | undefined;
     const mdLeaf = { parent: {}, view: undefined as unknown } as unknown as WorkspaceLeaf;
     const mdView = Object.assign(new MarkdownView(mdLeaf), {
@@ -556,6 +574,7 @@ describe('plugin host', () => {
       leaf: mdLeaf,
       containerEl: { clientWidth: 1200, ownerDocument: {} },
       addAction: vi.fn((_icon: string, _title: string, cb: () => void) => {
+        if (_icon === 'star') return starBtn;
         headerClick = cb;
         return actionBtn;
       }),
@@ -599,7 +618,9 @@ describe('plugin host', () => {
     const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
     await plugin.onload();
 
-    expect(mdView.addAction).toHaveBeenCalledExactlyOnceWith('layers', '分栏预览闪卡', expect.any(Function));
+    expect(mdView.addAction).toHaveBeenCalledWith('star', '标记重点', expect.any(Function));
+    expect(starBtn.setAttribute).toHaveBeenCalledWith('aria-pressed', 'false');
+    expect(mdView.addAction).toHaveBeenCalledWith('layers', '分栏预览闪卡', expect.any(Function));
     headerClick!();
     await vi.waitFor(() => expect(createLeafBySplit).toHaveBeenCalledExactlyOnceWith(mdLeaf, 'vertical'));
     await vi.waitFor(() => expect((previewLeaf.view as unknown as { navigateTo: ReturnType<typeof vi.fn> }).navigateTo)
@@ -638,9 +659,10 @@ describe('plugin host', () => {
     // Switching back restores the header button, and unload cleans it up.
     mdView.file = cardFile;
     wsListeners.get('active-leaf-change')!(mdLeaf);
-    expect(mdView.addAction).toHaveBeenCalledTimes(2);
+    expect(mdView.addAction).toHaveBeenCalledTimes(4);
     plugin.onunload();
     expect(actionBtn.remove).toHaveBeenCalledTimes(2);
+    expect(starBtn.remove).toHaveBeenCalledTimes(2);
   });
 
   it('assigns existing cards to a topic and respects explicit move confirmation', async () => {

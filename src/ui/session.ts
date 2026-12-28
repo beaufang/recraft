@@ -1,5 +1,5 @@
 import {
-  buildReviewQueue, isSameFsrsState, matchesAdHocScope, resolveCardPolicy, type AdHocScope,
+  buildReviewQueue, compareQueuePriority, isSameFsrsState, matchesAdHocScope, resolveCardPolicy, type AdHocScope,
   type CardRecord, type FsrsCardState, type RecraftSettings, type SessionBudget,
 } from '../core';
 
@@ -32,7 +32,8 @@ export function sessionPool(
   // Preserve interleaving across ratings, while prioritizing newly due steps.
   const ready = buildReviewQueue(available, settings, now, { scope }).items.slice();
   ready.sort((a, b) => {
-    if (a.isShortTermDue || b.isShortTermDue) return Number(b.isShortTermDue) - Number(a.isShortTermDue);
+    const priority = compareQueuePriority(a, b);
+    if (priority || a.isShortTermDue) return priority;
     return (order.get(a.card.path) ?? order.size) - (order.get(b.card.path) ?? order.size);
   });
   waiting.sort((a, b) => Date.parse(a.fsrs!.due) - Date.parse(b.fsrs!.due));

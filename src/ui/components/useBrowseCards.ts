@@ -11,6 +11,7 @@ interface Filters {
   status: string;
   folder: string;
   query: string;
+  onlyHigh: boolean;
   fullText: boolean;
   sort: SortField;
   descending: boolean;
@@ -44,7 +45,7 @@ export function orderCards(cards: readonly CardRecord[], sort: SortField, descen
 
 export function useBrowseCards({ cards, host, settings, contentRevision }: WorkspaceProps, filters: Filters,
   previous: ReadonlySet<string> | undefined, now: Date) {
-  const { scope, status, folder, sort, descending } = filters;
+  const { scope, status, folder, onlyHigh, sort, descending } = filters;
   const query = filters.query.trim().toLowerCase();
   const queueTime = status in buckets ? now : undefined;
   const pool = useMemo(() => {
@@ -53,9 +54,10 @@ export function useBrowseCards({ cards, host, settings, contentRevision }: Works
         .filter(item => (item.isNew ? 'new' : item.isShortTermDue ? 'short' : 'due') === status)
         .map(item => item.card)
       : cards.filter(card => !status || card.status === status);
-    return base.filter(card => (!scope || matchesAdHocScope(card, scope, settings.savedScopes))
+    return base.filter(card => (!onlyHigh || card.priority === 'high')
+      && (!scope || matchesAdHocScope(card, scope, settings.savedScopes))
       && (!folder || (folder === '/' ? !card.path.includes('/') : card.path.startsWith(folder))));
-  }, [cards, scope, status, settings, folder, queueTime]);
+  }, [cards, scope, status, settings, folder, onlyHigh, queueTime]);
 
   const cache = useRef(new Map<string, { revision: number; question: string; body: string }>());
   const { fullText } = filters;

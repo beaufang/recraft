@@ -18,6 +18,7 @@ To turn a passage into an answer, select it and run `Recraft: Create flashcard f
 
 ## Work with your notes
 
+- **Star important cards** from a flashcard note, the browser or a review. Due learning steps still come first. Within those steps and again among the remaining eligible cards, starred cards get the first slots in your session. Use the star filter to browse just those cards.
 - **Browse** the gallery, list or individual cards without changing their schedules. Search questions, filenames and tags. Press O in single-card mode to open the original note. Wide windows open it alongside the browser.
 - **Review** for a set time or number of cards. Filter by topic, save a scope or spread overdue reviews across several days. On touchscreens, swipe to reveal or navigate without submitting a rating.
 - **Revise** a question as you learn more. Press R to leave a note for later, or E to edit the card directly.

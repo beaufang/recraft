@@ -206,6 +206,11 @@
   min-width: 0;
 }
 
+.recraft-star[aria-pressed="true"] svg {
+  color: var(--color-orange);
+  fill: currentColor;
+}
+
 .recraft-tile-actions {
   display: flex;
   gap: 3px;
@@ -251,7 +256,7 @@
   border-radius: 7px;
 }
 .recraft-chips button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recraft-fulltext, .recraft-keep { font-size: var(--rc-small); white-space: nowrap; color: var(--rc-muted); }
+.recraft-only-high, .recraft-fulltext, .recraft-keep { font-size: var(--rc-small); white-space: nowrap; color: var(--rc-muted); }
 .recraft-single-head { justify-content: space-between; }
 .recraft-single-head > button { margin-left: 0; padding-inline-start: 4px; }
 .recraft-single-head > .recraft-row { margin-right: 0; }
@@ -320,7 +325,7 @@
 }
 .recraft-list-head, .is-list .recraft-tile-body {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 62px 90px 118px 190px;
+  grid-template-columns: 20px minmax(0, 1fr) 62px 90px 118px 220px;
   align-items: center;
   gap: 0 12px;
   border-bottom: 1px solid var(--rc-border);
@@ -379,7 +384,7 @@
   .recraft-list-head > button:last-child { display: none; }
   .is-list .recraft-tile-time { display: none; }
   .recraft-list-head, .is-list .recraft-tile-body {
-    grid-template-columns: 22px minmax(0, 1fr) 64px 84px 184px;
+    grid-template-columns: 22px minmax(0, 1fr) 64px 84px 220px;
     gap: 6px;
   }
   .is-list .recraft-tile-actions { grid-column: 5; }

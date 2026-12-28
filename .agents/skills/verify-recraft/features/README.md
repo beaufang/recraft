@@ -17,6 +17,7 @@
 | [phone](phone.md) | 手机布局模拟、导航避让与底部按钮命中检测 | 无 |
 | [review](review.md) | 全局入口、主题入口、命令、揭晓和评分 | Retry 及一条新设备流水 |
 | [projects](projects.md) | 项目聚合、收藏、筛选后复习、批量暂缓和原生建卡 | 设置、Index、Retry 和三张新草稿 |
+| [priority](priority.md) | 星标、重点筛选、复习中取消与列表恢复 | Retry |
 | [browse](browse.md) | 入口筛选、搜索、列表、单卡返回 | 无 |
 | [insights](insights.md) | 趋势、样本门槛、主题、日历与明细 | 无 |
 | [drafts](drafts.md) | 单卡与列表审阅、加入复习 | Index |

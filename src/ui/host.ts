@@ -71,6 +71,7 @@ export interface RecraftViewHost {
   resolveContextLinks(cardPath: string): ContextLink[];
   submitReview(input: SubmitReviewInput): Promise<ReviewOutcome | null>;
   undoReview?(input: UndoReviewInput): Promise<boolean>;
+  toggleCardPriority(card: CardRecord): Promise<void>;
   updateCardStatus(cardPath: string, status: CardStatus, note?: string, expected?: ExpectedCardStatus): Promise<boolean>;
   applySmoothReschedule(plan: ReschedulePlan): Promise<number>;
   openCardForEdit(cardPath: string): Promise<void>;

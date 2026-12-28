@@ -544,7 +544,7 @@ describe('live review workspace', () => {
 
   it('separates waiting steps from ready work and extends by the available count', async () => {
     const { props } = fixture();
-    const cards = [card('First'), card('Second'), card('Third')];
+    const cards = [card('First'), card('Second'), card('Third', { priority: 'high' })];
     const host = { ...props.host, submitReview: async (input: SubmitReviewInput) => {
       const result = applyReview(input.previous, input.cardPath, input.grade, new Date());
       const i = cards.findIndex(c => c.path === input.cardPath);
@@ -562,6 +562,7 @@ describe('live review workspace', () => {
     await act(async () => { key('3'); await Promise.resolve(); });
     await display();
     expect(root.querySelector('.recraft-counter')?.textContent).toBe('1 / 1');
+    expect(cards.filter(c => c.fsrs).map(c => c.title)).toEqual(['Third']);
     expect(root.textContent).toContain('另有 1 张稍后巩固');
     await act(async () => { button('再来 2 张').click(); await Promise.resolve(); });
     expect(root.querySelector('.recraft-counter')?.textContent).toBe('1 / 3');

@@ -45,6 +45,14 @@ describe('review session', () => {
       .waiting).toEqual([]);
   });
 
+  it('honors a new star even when the original session order put that card last', () => {
+    const first = card('A');
+    const starred = card('Z', { priority: 'high' });
+    const order = new Map([[first.path, 0], [starred.path, 1]]);
+    const pool = sessionPool([first, starred], DEFAULT_SETTINGS, all, now, reviewed, order);
+    expect(pool.ready.map(item => item.card)).toEqual([starred, first]);
+  });
+
   it('does not continually push an interleaved new card back as reviews are completed', () => {
     const cards = [card('A', { fsrs: review() }), card('B', { fsrs: review() }), card('New')];
     const settings = { ...DEFAULT_SETTINGS, newCardInterleaveRatio: 1 };

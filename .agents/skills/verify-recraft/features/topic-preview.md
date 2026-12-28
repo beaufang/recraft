@@ -19,7 +19,7 @@
 node .agents/skills/verify-recraft/scripts/verify.mjs run topic-preview
 ```
 
-- 在「可靠性」标签主题点击 `+` 打开菜单，新建一张自动带 `#可靠性` 的卡片；再打开「添加已有卡片到此主题」，将 `Index` 纳入该主题并核对落盘。
+- 在「可靠性」标签主题点击 `+` 打开菜单，新建一张自动带 `#可靠性` 的卡片，点击笔记标题栏星标并核对 `sr_priority: high`；再打开「添加已有卡片到此主题」，将 `Index` 纳入该主题并核对落盘。
 - 新建包含 `Cards/Arch` 目录条件的自定义范围「架构目录」，选择 `Archive` 确认出现目录移动提示且未勾选确认前提交按钮禁用；勾选确认后加入，核对 `Cards/Arch/Archive.md` 已移动且写入标签。
 - 打开普通笔记 `Notes/Plain.md` 确认不出现预览按钮；打开 `Cards/Retry.md` 确认右上角标题栏出现预览按钮，点击后右侧分栏打开 Retry 单卡预览且不修改 `Retry.md`；再切换到 `Cards/Index.md` 通过命令面板触发预览，确认复用现有分栏切换到 Index。
 

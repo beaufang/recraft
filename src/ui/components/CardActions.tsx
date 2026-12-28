@@ -15,6 +15,17 @@ export function changeStatus(host: RecraftViewHost, card: CardRecord, status: Ca
   });
 }
 
+export function CardStar({ card, host, disabled }: {
+  card: CardRecord; host: RecraftViewHost; disabled?: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  return <button class="recraft-star" aria-pressed={card.priority === 'high'}
+    aria-label={card.priority ? '取消重点' : '标记重点'} disabled={disabled || saving} onClick={() => {
+      setSaving(true);
+      void host.toggleCardPriority(card).finally(() => setSaving(false));
+    }}><Icon name="star" /></button>;
+}
+
 export function CardActions({ card, host, ready, exclude }: {
   card: CardRecord; host: RecraftViewHost; ready: boolean; exclude?: readonly ('edit' | 'original')[];
 }) {

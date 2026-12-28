@@ -10,6 +10,7 @@ import { formatInterval } from '../format';
 import { showMenu } from '../menu';
 import { makeKeyPointKeys } from '../session';
 import type { WorkspaceProps } from '../host';
+import { CardStar } from './CardActions';
 import { ContextFacts } from './ContextFacts';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
@@ -233,6 +234,7 @@ export function ReviewCard(props: Props) {
       {props.undoBanner && <div class="recraft-undo-desktop">{props.undoBanner}</div>}
       <span class="recraft-counter">{counter}</span>
       <div class="recraft-row">
+        <CardStar card={card} host={host} disabled={busy} />
         <button class="recraft-skip" disabled={busy || writing} onClick={props.skip} aria-label="本轮跳过，不评分">
           <Icon name="skip-forward" /><span>跳过</span>
         </button>

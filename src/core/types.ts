@@ -37,6 +37,7 @@ export interface CardRecord {
   readonly fsrs: FsrsCardState | null;
   readonly fsrsError?: string;
   readonly note?: string;
+  readonly priority?: 'high';
   readonly retentionOverride?: number;
   readonly questionOverride?: string;
   readonly tags: readonly string[];

@@ -10,7 +10,7 @@ import {
   createTemplateCardForTopic, type CardSpecMode, moveCardToFolder, NotePreviewActions,
   projectForNote, extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
   restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
-  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus, writeTopicAssignment,
+  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardPriority, writeCardStatus, writeTopicAssignment,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
@@ -32,7 +32,8 @@ export default class RecraftPlugin extends Plugin {
   private readonly leafManager = new RecraftLeafManager(this.app);
   private readonly previewActions = new NotePreviewActions(
     this.app,
-    path => this.cardMap.has(path),
+    path => this.cardMap.get(path),
+    card => void this.toggleCardPriority(card),
     (file, leaf) => void this.previewCard(file, leaf),
   );
 
@@ -228,6 +229,7 @@ export default class RecraftPlugin extends Plugin {
       },
       submitReview: input => this.submitReview(input),
       undoReview: input => this.undoReview(input),
+      toggleCardPriority: card => this.toggleCardPriority(card),
       updateCardStatus: (path, status, note, expected) => this.updateCardStatus(path, status, note, expected),
       applySmoothReschedule: plan => this.applySmoothReschedule(plan),
       openCardForEdit: path => this.openNote(path, leaf, 'edit'),
@@ -461,6 +463,27 @@ export default class RecraftPlugin extends Plugin {
         new Notice('未能撤销评分，请重试。');
       }
       return false;
+    }
+  }
+
+  private async toggleCardPriority(card: CardRecord): Promise<void> {
+    const file = this.fileFor(card.path);
+    if (!file) {
+      new Notice('笔记已移除或位于排除目录，未更改重点标记。');
+      return;
+    }
+    try {
+      await writeCardPriority(this.app, file, card);
+      const current = this.cardMap.get(file.path);
+      if (current?.id === card.id) {
+        this.cardMap.set(file.path, { ...current, priority: card.priority ? undefined : 'high' });
+        this.refreshOpenViews();
+      }
+    } catch (error) {
+      if (error instanceof CardConflictError) {
+        this.refreshFile(file);
+        new Notice('卡片或重点标记已在别处更新，已刷新。');
+      } else new Notice('未能更新重点标记，请重试。');
     }
   }
 

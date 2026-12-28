@@ -37,6 +37,7 @@ export const SR_KEYS = {
   lastReview: 'sr_last_review',
   learningStep: 'sr_learning_step',
   note: 'sr_note',
+  priority: 'sr_priority',
   retention: 'sr_retention',
   question: 'question',
 } as const;
@@ -48,6 +49,7 @@ export interface ParsedFrontmatterCard {
   readonly fsrs: FsrsCardState | null;
   readonly fsrsError?: string;
   readonly note?: string;
+  readonly priority?: 'high';
   readonly retentionOverride?: number;
   readonly questionOverride?: string;
 }
@@ -127,6 +129,7 @@ export function readCardFrontmatter(
     fsrs,
     fsrsError: hasSchedule && !fsrs ? 'Invalid FSRS scheduling metadata' : undefined,
     note: typeof rawNote === 'string' && rawNote.trim().length > 0 ? rawNote.trim() : undefined,
+    priority: frontmatter[SR_KEYS.priority] === 'high' ? 'high' : undefined,
     retentionOverride:
       rawRetention !== null && rawRetention > 0.5 && rawRetention < 1 ? rawRetention : undefined,
     questionOverride:
@@ -239,6 +242,19 @@ export interface ExpectedCardStatus {
   readonly id?: string;
   readonly status?: CardStatus | null;
   readonly note?: string;
+}
+
+export async function writeCardPriority(
+  app: App, file: TFile, expected: Pick<ParsedFrontmatterCard, 'id' | 'priority'>,
+): Promise<void> {
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    const current = readCardFrontmatter(fm);
+    if (!current || current.id !== expected.id || current.priority !== expected.priority) {
+      throw new CardConflictError('Card or priority changed.');
+    }
+    if (current.priority === 'high') delete fm[SR_KEYS.priority];
+    else fm[SR_KEYS.priority] = 'high';
+  });
 }
 
 export async function writeCardStatus(

@@ -27,6 +27,12 @@ function byDueThenPath(a: QueuedCard, b: QueuedCard): number {
     || a.card.path.localeCompare(b.card.path);
 }
 
+// Due learning steps are time-sensitive. Within each tier, reserve the first slots for starred cards.
+export function compareQueuePriority(a: QueuedCard, b: QueuedCard): number {
+  return Number(b.isShortTermDue) - Number(a.isShortTermDue)
+    || Number(b.card.priority === 'high') - Number(a.card.priority === 'high');
+}
+
 export function buildReviewQueue(
   cards: readonly CardRecord[],
   settings: RecraftSettings,
@@ -82,6 +88,8 @@ export function buildReviewQueue(
     }
   }
   const pool = items.concat(newCards.slice(nextNew));
+  // Stable sort preserves urgency and interleaving among peers.
+  if (pool.some(item => item.card.priority)) pool.sort(compareQueuePriority);
   return {
     items: budget?.kind === 'count' ? pool.slice(0, Math.max(0, budget.limit)) : pool,
     dueReviewCount: reviews.length,

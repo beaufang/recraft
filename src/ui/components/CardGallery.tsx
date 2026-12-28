@@ -7,7 +7,7 @@ import { useShortcuts } from '../useShortcuts';
 import { markdownProps, Sections, useCardContent } from './CardContent';
 import { Icon } from './Icon';
 import { MarkdownBlock } from './MarkdownBlock';
-import { CardActions, changeStatus, statuses, transitions } from './CardActions';
+import { CardActions, CardStar, changeStatus, statuses, transitions } from './CardActions';
 import type { SortField } from './useBrowseCards';
 
 export function memoryLabel(card: CardRecord, now: Date, hour: number) {
@@ -359,6 +359,7 @@ function GalleryItem(props: WorkspaceProps & {
           disabled={!parsed} onClick={toggle}>
           <Icon name={revealed ? 'chevron-up' : 'chevron-down'} /><span>{revealed ? '收起' : '看答案'}</span>
         </button>
+        <CardStar card={card} host={host} disabled={props.disabled} />
         <button class="recraft-tile-open" aria-label="单卡浏览" title="单卡浏览" onClick={event => {
           const selection = event.currentTarget.ownerDocument.getSelection();
           if (selection && !selection.isCollapsed) return;

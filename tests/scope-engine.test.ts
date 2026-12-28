@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS, matchesAdHocScope, matchesScopeRule, resolveCardPolicy, summarizeTopics,
+  buildTopicCardSeed, DEFAULT_SETTINGS, matchesAdHocScope, matchesScopeRule, planTopicCardAssignment,
+  resolveCardPolicy, resolveScopeRule, summarizeTopics,
 } from '../src/core';
 import { card, now, review, scope } from './core-fixtures';
 
@@ -150,5 +151,62 @@ describe('topic summaries', () => {
       ['saved', 'custom', 'mix', undefined],
       ['link', 'link', 'plan', undefined],
     ]);
+  });
+});
+
+describe('topic card creation and assignment planning', () => {
+  it('resolves rules across all topic kinds and builds creation seeds without reserved keys', () => {
+    const custom = scope('mix', {
+      projects: ['Plan', 'Side'],
+      links: ['Notes/Guide.md#Sec'],
+      tags: ['#arch/core/'],
+      pathPrefixes: ['\\Cards/Arch/'],
+      properties: { type: 'concept', sr_status: 'active', created: '2026-01-01' },
+    });
+    expect(resolveScopeRule({ kind: 'tag', tag: 'sys' }, [])).toEqual({ tags: ['sys'] });
+    expect(resolveScopeRule({ kind: 'link', target: 'Note' }, [])).toEqual({ links: ['Note'] });
+    expect(resolveScopeRule({ kind: 'project', project: 'Plan' }, [])).toEqual({ projects: ['Plan'] });
+    expect(resolveScopeRule({ kind: 'saved', scopeId: 'mix' }, [custom])).toEqual(custom.rule);
+    expect(buildTopicCardSeed(custom.rule, name => '[[' + name + ']]')).toEqual({
+      projects: ['[[Plan]]'],
+      links: ['[[Notes/Guide]]'],
+      tags: ['arch/core'],
+      folder: 'Cards/Arch',
+      properties: { type: 'concept' },
+    });
+  });
+
+  it('plans only missing clauses for an existing card and flags folder moves explicitly', () => {
+    const rule = {
+      projects: ['Plan'],
+      links: ['Guide'],
+      tags: ['systems'],
+      pathPrefixes: ['Cards/Arch'],
+      properties: { type: 'concept', level: 'deep' },
+    };
+    const already = card('In', {
+      path: 'Cards/Arch/In.md',
+      projects: ['Plan'],
+      links: ['Guide'],
+      tags: ['systems/io'],
+      properties: { Type: 'Core Concept', level: 'deep' },
+    });
+    expect(planTopicCardAssignment(already, rule)).toEqual({
+      alreadyMatches: true, projects: [], tags: [], links: [], properties: {},
+    });
+
+    const partial = card('Out', {
+      path: 'Cards/Out.md',
+      tags: ['systems'],
+      properties: { Type: 'concept' },
+    });
+    expect(planTopicCardAssignment(partial, rule, name => '[[' + name + ']]')).toEqual({
+      alreadyMatches: false,
+      projects: ['[[Plan]]'],
+      links: ['[[Guide]]'],
+      tags: [],
+      properties: { level: 'deep' },
+      targetFolder: 'Cards/Arch',
+    });
   });
 });

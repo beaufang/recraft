@@ -24,13 +24,15 @@ function host(width = 960) {
     attached.add(leaf);
     return leaf;
   }
+  const recraftLeaves: WorkspaceLeaf[] = [];
   const workspace = {
     getLeaf: vi.fn(() => Object.assign(newLeaf(), { parent: browser.parent })), revealLeaf: vi.fn(),
+    getLeavesOfType: vi.fn(() => recraftLeaves),
     createLeafBySplit: vi.fn(newLeaf), setActiveLeaf: vi.fn(),
     iterateAllLeaves: (fn: (leaf: WorkspaceLeaf) => void) => attached.forEach(fn),
   };
   const manager = new RecraftLeafManager({ workspace } as unknown as App);
-  return { workspace, manager, attached, browser, origin: browser as unknown as WorkspaceLeaf };
+  return { workspace, manager, attached, browser, origin: browser as unknown as WorkspaceLeaf, recraftLeaves };
 }
 
 afterEach(() => { platform.isMobile = false; });
@@ -96,6 +98,46 @@ describe('RecraftLeafManager', () => {
     expect(pane?.openFile).toHaveBeenCalledWith(linked, { active: true });
     expect(workspace.setActiveLeaf).not.toHaveBeenCalled();
     expect(await manager.openCardForEdit(card, source)).toBe(pane);
+    expect(workspace.createLeafBySplit).not.toHaveBeenCalled();
+  });
+
+  it('opens flashcard preview in a vertical split on wide desktop and reuses an alongside Recraft pane', () => {
+    const docA = {};
+    const docB = {};
+    const { manager, workspace, recraftLeaves } = host();
+    const noteLeaf = { parent: {}, view: { containerEl: { clientWidth: 1000, ownerDocument: docA } } } as unknown as WorkspaceLeaf;
+
+    const created = manager.openPreviewLeaf(noteLeaf, 'recraft-workspace-view');
+    expect(workspace.createLeafBySplit).toHaveBeenCalledExactlyOnceWith(noteLeaf, 'vertical');
+    Object.assign(created.view.containerEl, { ownerDocument: docA });
+    recraftLeaves.push(created);
+
+    // After splitting, the note pane is narrower than 960px, yet the existing alongside pane is reused.
+    (noteLeaf.view.containerEl as { clientWidth: number }).clientWidth = 480;
+    expect(manager.openPreviewLeaf(noteLeaf, 'recraft-workspace-view')).toBe(created);
+    expect(workspace.createLeafBySplit).toHaveBeenCalledOnce();
+
+    // A note in a Popout window with a different ownerDocument does not jump to the main window pane.
+    const popoutLeaf = { parent: {}, view: { containerEl: { clientWidth: 1000, ownerDocument: docB } } } as unknown as WorkspaceLeaf;
+    const popoutPreview = manager.openPreviewLeaf(popoutLeaf, 'recraft-workspace-view');
+    expect(popoutPreview).not.toBe(created);
+    expect(workspace.createLeafBySplit).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to reusing or opening a tab on narrow screens and mobile', () => {
+    const { manager, workspace, recraftLeaves } = host();
+    const narrow = { parent: {}, view: { containerEl: { clientWidth: 500 } } } as unknown as WorkspaceLeaf;
+    manager.openPreviewLeaf(narrow, 'recraft-workspace-view');
+    expect(workspace.getLeaf).toHaveBeenCalledWith('tab');
+    expect(workspace.createLeafBySplit).not.toHaveBeenCalled();
+
+    const existing = { parent: narrow.parent, view: { containerEl: { clientWidth: 700 } } } as unknown as WorkspaceLeaf;
+    recraftLeaves.push(existing);
+    expect(manager.openPreviewLeaf(narrow, 'recraft-workspace-view')).toBe(existing);
+
+    platform.isMobile = true;
+    const wide = { parent: {}, view: { containerEl: { clientWidth: 1200 } } } as unknown as WorkspaceLeaf;
+    expect(manager.openPreviewLeaf(wide, 'recraft-workspace-view')).toBe(existing);
     expect(workspace.createLeafBySplit).not.toHaveBeenCalled();
   });
 });

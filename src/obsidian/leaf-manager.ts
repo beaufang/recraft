@@ -1,6 +1,7 @@
 import { MarkdownView, Platform, type App, type TFile, type WorkspaceLeaf } from 'obsidian';
 
 const MIN_SPLIT_WIDTH = 960;
+const MIN_PREVIEW_SPLIT_WIDTH = 600;
 
 interface OriginalPane {
   leaf: WorkspaceLeaf;
@@ -78,6 +79,21 @@ export class RecraftLeafManager {
       this.app.workspace.setActiveLeaf(sourceLeaf, { focus: true });
     }
     return leaf;
+  }
+
+  openPreviewLeaf(sourceLeaf: WorkspaceLeaf | null, viewType: string): WorkspaceLeaf {
+    const { workspace } = this.app;
+    const existing = workspace.getLeavesOfType(viewType);
+    const sourceDoc = sourceLeaf?.view?.containerEl?.ownerDocument;
+    const sameDoc = (leaf: WorkspaceLeaf) => !sourceDoc || leaf.view?.containerEl?.ownerDocument === sourceDoc;
+    const alongside = sourceLeaf
+      ? existing.find(leaf => leaf !== sourceLeaf && leaf.parent !== sourceLeaf.parent && sameDoc(leaf))
+      : undefined;
+    if (alongside) return alongside;
+    const width = sourceLeaf?.view?.containerEl?.clientWidth ?? 0;
+    const useSplit = !Platform.isMobile && !!sourceLeaf && width >= MIN_PREVIEW_SPLIT_WIDTH;
+    if (useSplit) return workspace.createLeafBySplit(sourceLeaf, 'vertical');
+    return existing[0] ?? workspace.getLeaf('tab');
   }
 
   reset(): void {

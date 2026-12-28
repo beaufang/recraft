@@ -78,6 +78,23 @@ export interface ScopeRule {
   readonly properties?: Readonly<Record<string, string>>;
 }
 
+export interface TopicCardSeed {
+  readonly projects?: readonly string[];
+  readonly tags?: readonly string[];
+  readonly links?: readonly string[];
+  readonly folder?: string;
+  readonly properties?: Readonly<Record<string, string>>;
+}
+
+export interface TopicCardAssignment {
+  readonly alreadyMatches: boolean;
+  readonly projects: readonly string[];
+  readonly tags: readonly string[];
+  readonly links: readonly string[];
+  readonly properties: Readonly<Record<string, string>>;
+  readonly targetFolder?: string;
+}
+
 export interface SavedScope {
   readonly id: string;
   readonly name: string;

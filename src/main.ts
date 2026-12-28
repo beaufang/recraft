@@ -1,21 +1,21 @@
 import { runOptimizer } from './obsidian/optimizer';
 import { Platform, MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import {
-  applyReview, DEFAULT_SETTINGS, findIdConflicts, isCardOverdue, matchesAdHocScope, resolveCardPolicy,
-  type CardRecord, type CardStatus, type IdConflict, type RecraftSettings, type ReschedulePlan,
-  type ReviewOutcome, type UnregisteredCard,
+  applyReview, DEFAULT_SETTINGS, findIdConflicts, isCardOverdue, matchesAdHocScope, planTopicCardAssignment, projectKey,
+  resolveCardPolicy, type CardRecord, type CardStatus, type IdConflict, type RecraftSettings, type ReschedulePlan,
+  type ReviewOutcome, type ScopeRule, type TopicCardSeed, type UnregisteredCard,
 } from './core';
 import {
   buildCardRecordFromFrontmatter, CardConflictError, commitCardReview, copyAiCardSpecToClipboard, createTemplateCard,
-  type CardSpecMode,
+  createTemplateCardForTopic, type CardSpecMode, moveCardToFolder, NotePreviewActions,
   projectForNote, extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
   restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
-  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus,
+  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardStatus, writeTopicAssignment,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
-  RECRAFT_VIEW_TYPE, RecraftView, type NavigationRequest, type RecraftViewHost,
-  type SubmitReviewInput, type UndoReviewInput, type WorkspaceTab,
+  RECRAFT_VIEW_TYPE, RecraftView, type AddCardsToTopicOptions, type AddCardsToTopicResult, type NavigationRequest,
+  type RecraftViewHost, type SubmitReviewInput, type UndoReviewInput, type WorkspaceTab,
 } from './ui';
 
 export default class RecraftPlugin extends Plugin {
@@ -30,6 +30,11 @@ export default class RecraftPlugin extends Plugin {
   private pendingSettings = Promise.resolve(true);
   private readonly logStore = new ReviewLogStore(this.app, this.manifest.id);
   private readonly leafManager = new RecraftLeafManager(this.app);
+  private readonly previewActions = new NotePreviewActions(
+    this.app,
+    path => this.cardMap.has(path),
+    (file, leaf) => void this.previewCard(file, leaf),
+  );
 
   async onload(): Promise<void> {
     this.settings = mergeSettings(await this.loadData());
@@ -39,8 +44,14 @@ export default class RecraftPlugin extends Plugin {
     this.addSettingTab(new RecraftSettingTab(this.app, this));
     this.app.workspace.onLayoutReady(() => {
       this.rebuildIndex();
+      this.previewActions.syncAll();
       if (this.settings.openOnStartup) void this.activateView();
     });
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
+      if (leaf?.view instanceof MarkdownView) this.previewActions.syncView(leaf.view);
+    }));
+    this.registerEvent(this.app.workspace.on('file-open', () => this.previewActions.syncAll()));
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.previewActions.syncAll()));
     this.registerEvent(this.app.metadataCache.on('changed', file => {
       this.bumpFileRevision(file.path);
       this.refreshFile(file, true);
@@ -75,6 +86,7 @@ export default class RecraftPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.previewActions.destroy();
     this.leafManager.reset();
   }
 
@@ -105,9 +117,23 @@ export default class RecraftPlugin extends Plugin {
     }
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!(file instanceof TFile) || file.extension !== 'md' || isExcludedVaultPath(file.path, this.settings.excludedFolders)) return;
+      if (this.cardMap.has(file.path)) {
+        menu.addItem(item => item.setTitle('预览闪卡').setIcon('layers')
+          .setSection('recraft').onClick(() => void this.previewCard(file, this.leafForFile(file))));
+      }
       for (const [action, , title, icon] of actions) menu.addItem(item => item.setTitle(title).setIcon(icon)
         .setSection('recraft').onClick(() => this.projectAction(file, action)));
     }));
+    this.addCommand({
+      id: 'preview-current-card', name: 'Preview current flashcard',
+      checkCallback: checking => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const file = view?.file;
+        if (!file || !this.cardMap.has(file.path)) return false;
+        if (!checking) void this.previewCard(file, view.leaf);
+        return true;
+      },
+    });
     this.addCommand({ id: 'create-card', name: 'Create flashcard', callback: () => this.createCard() });
     this.addCommand({
       id: 'create-card-from-selection', name: 'Create flashcard from selection',
@@ -122,6 +148,12 @@ export default class RecraftPlugin extends Plugin {
       const text = editor.getSelection();
       if (text.trim()) menu.addItem(item => item.setTitle('从选中文字新建闪卡')
         .setIcon('layers').onClick(() => this.createCard(text, view.file)));
+      const file = view.file;
+      if (file && this.cardMap.has(file.path)) {
+        const leaf = view instanceof MarkdownView ? view.leaf : this.leafForFile(file);
+        menu.addItem(item => item.setTitle('预览闪卡').setIcon('layers')
+          .setSection('recraft').onClick(() => void this.previewCard(file, leaf)));
+      }
     }));
     this.addCommand({
       id: 'enroll-current-note', name: 'Add current note as card',
@@ -208,6 +240,8 @@ export default class RecraftPlugin extends Plugin {
       openContextNote: path => this.openNote(path, leaf, 'context'),
       openOriginal: path => this.openNote(path, leaf, 'original'),
       createCard: project => this.createCard('', undefined, project),
+      createCardForTopic: seed => this.createCardForTopic(seed),
+      addCardsToTopic: (paths, rule, options) => this.addCardsToTopic(paths, rule, options),
       copyAiSpec: mode => this.copyAiSpec(mode),
       getUnregisteredCards: () => [...this.unregistered.values()].sort((a, b) => a.path.localeCompare(b.path)),
       getIdConflicts: () => this.idConflicts,
@@ -243,18 +277,26 @@ export default class RecraftPlugin extends Plugin {
       new Notice('来源位于排除目录，未提取内容。');
       return;
     }
-    if (this.creating) return;
-    this.creating = true;
-    void this.openTemplate(initialSelection, sourceFile, project).finally(() => { this.creating = false; });
+    this.runCardCreation(() => createTemplateCard(this.app, this.settings, initialSelection, sourceFile, project));
+  }
+
+  private createCardForTopic(seed: TopicCardSeed): void {
+    this.runCardCreation(() => createTemplateCardForTopic(this.app, this.settings, seed));
   }
 
   private creating = false;
 
-  private async openTemplate(selection?: string, source?: TFile | null, project?: string): Promise<void> {
+  private runCardCreation(create: () => Promise<TFile>): void {
+    if (this.creating) return;
+    this.creating = true;
+    void this.openCreatedCard(create).finally(() => { this.creating = false; });
+  }
+
+  private async openCreatedCard(create: () => Promise<TFile>): Promise<void> {
     let created: TFile | undefined;
     try {
       const settings = this.settings;
-      created = await createTemplateCard(this.app, settings, selection, source, project);
+      created = await create();
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.openFile(created, { active: true, state: { mode: 'source' } });
       if (!(leaf.view instanceof MarkdownView) || leaf.view.file !== created) return;
@@ -265,6 +307,90 @@ export default class RecraftPlugin extends Plugin {
     } catch (error) {
       new Notice(created ? '卡片已创建，请手动打开 ' + created.path
         : '未能创建卡片。' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  private async addCardsToTopic(
+    paths: readonly string[], rule: ScopeRule, options?: AddCardsToTopicOptions,
+  ): Promise<AddCardsToTopicResult> {
+    const projectValues = new Map<string, string>();
+    for (const item of this.cardMap.values()) {
+      for (const value of item.projectValues ?? item.projects ?? []) {
+        const key = projectKey(value);
+        if (!projectValues.has(key) || value.startsWith('[[')) projectValues.set(key, value);
+      }
+    }
+    if (options?.projectValue) projectValues.set(projectKey(options.projectValue), options.projectValue);
+    const formatProject = (name: string) => projectValues.get(projectKey(name)) ?? name;
+
+    let added = 0;
+    let moved = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const path of paths) {
+      const file = this.fileFor(path);
+      const card = this.cardMap.get(path);
+      if (!file || !card) {
+        failed++;
+        continue;
+      }
+      const plan = planTopicCardAssignment(card, rule, formatProject);
+      if (plan.alreadyMatches) {
+        skipped++;
+        continue;
+      }
+      if (plan.targetFolder && !options?.allowMove) {
+        skipped++;
+        continue;
+      }
+      try {
+        const needsFrontmatter = plan.projects.length > 0 || plan.tags.length > 0
+          || plan.links.length > 0 || Object.keys(plan.properties).length > 0;
+        if (needsFrontmatter) {
+          await writeTopicAssignment(this.app, file, plan, this.settings.projectField);
+        }
+        if (plan.targetFolder && options?.allowMove) {
+          const previousPath = file.path;
+          const nextPath = await moveCardToFolder(this.app, file, plan.targetFolder, this.settings.excludedFolders);
+          if (nextPath !== previousPath) moved++;
+        }
+        added++;
+      } catch {
+        failed++;
+      }
+    }
+    if (added > 0 && moved > 0) new Notice(`已将 ${added} 张卡片加入主题（其中 ${moved} 张已移入目标目录）。`);
+    else if (added > 0) new Notice(`已将 ${added} 张卡片加入主题。`);
+    else if (failed > 0) new Notice('未能添加卡片，请检查目标目录或笔记权限。');
+    else new Notice('所选卡片已在该主题中，无需更改。');
+    this.refreshOpenViews();
+    return { added, moved, skipped, failed };
+  }
+
+  private leafForFile(file: TFile): WorkspaceLeaf | null {
+    const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (active?.file === file) return active.leaf;
+    let found: WorkspaceLeaf | null = null;
+    if (typeof this.app.workspace.iterateAllLeaves === 'function') {
+      this.app.workspace.iterateAllLeaves(leaf => {
+        if (!found && leaf.view instanceof MarkdownView && leaf.view.file === file) found = leaf;
+      });
+    }
+    return found;
+  }
+
+  private async previewCard(file: TFile, sourceLeaf: WorkspaceLeaf | null): Promise<void> {
+    if (!this.cardMap.has(file.path)) {
+      new Notice('该笔记不是已登记的闪卡，无法预览。');
+      return;
+    }
+    const leaf = this.leafManager.openPreviewLeaf(sourceLeaf, RECRAFT_VIEW_TYPE);
+    if (!(leaf.view instanceof RecraftView)) {
+      await leaf.setViewState({ type: RECRAFT_VIEW_TYPE, active: true });
+    }
+    await this.app.workspace.revealLeaf(leaf);
+    if (leaf.view instanceof RecraftView) {
+      leaf.view.navigateTo('browse', undefined, undefined, file.path);
     }
   }
 
@@ -534,6 +660,7 @@ export default class RecraftPlugin extends Plugin {
     };
     frame(() => {
       this.refreshQueued = false;
+      this.previewActions.syncAll();
       for (const leaf of this.app.workspace.getLeavesOfType(RECRAFT_VIEW_TYPE)) {
         if (leaf.view instanceof RecraftView) leaf.view.renderView();
       }

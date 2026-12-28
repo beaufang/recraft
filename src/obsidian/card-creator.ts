@@ -1,5 +1,7 @@
 import type { App, TFile } from 'obsidian';
-import { containsQuestionBoundary, DEFAULT_HEADING_ALIASES, demoteQuestionHeadings, type RecraftSettings } from '../core';
+import {
+  containsQuestionBoundary, DEFAULT_HEADING_ALIASES, demoteQuestionHeadings, type RecraftSettings, type TopicCardSeed,
+} from '../core';
 import { isExcludedVaultPath, normalizeVaultPath } from './paths';
 import { newCardId } from './frontmatter';
 import { readProjectValues } from './indexer';
@@ -18,6 +20,7 @@ export interface AtomicCardDraft {
   readonly project?: { field: string; values: readonly string[] };
   readonly categories?: readonly string[];
   readonly tags?: readonly string[];
+  readonly properties?: Readonly<Record<string, string>>;
   readonly sourceTitle?: string | null;
 }
 
@@ -37,6 +40,24 @@ function strings(value: unknown): string[] {
     .map(item => item.trim()).filter(Boolean);
 }
 
+function mergeUnique(base: readonly string[], extra: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...base, ...extra]) {
+    const item = raw.trim();
+    if (!item) continue;
+    const key = item.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function formatYamlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
+}
+
 export function buildAtomicCardMarkdown(
   draft: AtomicCardDraft, questionHeading = draft.questionHeading, aliases: readonly string[] = [],
 ): string {
@@ -52,12 +73,32 @@ export function buildAtomicCardMarkdown(
   const created = draft.created?.trim() || new Date().toISOString();
   const status = question ? draft.status ?? 'draft' : 'draft';
   const yaml = ['---', 'created: ' + JSON.stringify(created), 'sr_id: ' + JSON.stringify(draft.id), 'sr_status: ' + status];
-  if (draft.project?.values.length) {
-    yaml.push(draft.project.field + ':', ...draft.project.values.map(value => '  - ' + JSON.stringify(value)));
+  const projectField = draft.project?.field?.trim() ?? '';
+  const projectFieldLower = projectField.toLowerCase();
+  const extraProjects: string[] = [];
+  const extraCategories: string[] = [];
+  const extraTags: string[] = [];
+  const extraProperties: [string, string][] = [];
+  for (const [rawKey, rawVal] of Object.entries(draft.properties ?? {})) {
+    const key = rawKey.trim();
+    const val = rawVal.trim();
+    const lower = key.toLowerCase();
+    if (!key || !val || lower.startsWith('sr_') || lower === 'created') continue;
+    if (projectFieldLower && lower === projectFieldLower) extraProjects.push(val);
+    else if (lower === 'categories') extraCategories.push(val);
+    else if (lower === 'tags') extraTags.push(val.replace(/^#/, ''));
+    else extraProperties.push([key, val]);
   }
-  for (const field of ['categories', 'tags'] as const) {
-    const items = strings(draft[field]);
-    if (items.length) yaml.push(field + ':', ...items.map(item => '  - ' + JSON.stringify(item)));
+  const projectValues = mergeUnique(draft.project?.values ?? [], extraProjects);
+  if (projectField && projectValues.length) {
+    yaml.push(formatYamlKey(projectField) + ':', ...projectValues.map(value => '  - ' + JSON.stringify(value)));
+  }
+  const categories = mergeUnique(strings(draft.categories), extraCategories);
+  if (categories.length) yaml.push('categories:', ...categories.map(item => '  - ' + JSON.stringify(item)));
+  const tags = mergeUnique(strings(draft.tags), extraTags);
+  if (tags.length) yaml.push('tags:', ...tags.map(item => '  - ' + JSON.stringify(item)));
+  for (const [key, val] of extraProperties) {
+    yaml.push(formatYamlKey(key) + ': ' + JSON.stringify(val));
   }
 
   const blocks = [
@@ -142,5 +183,27 @@ export async function createTemplateCard(
     categories: settings.inheritSourceMetadata ? source.categories : [],
     tags: settings.inheritSourceMetadata ? source.tags : [],
     sourceTitle: settings.linkSource ? source.sourceTitle : null,
+  });
+}
+
+export async function createTemplateCardForTopic(
+  app: App, settings: RecraftSettings, seed: TopicCardSeed,
+): Promise<TFile> {
+  const now = new Date();
+  const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(n => String(n).padStart(2, '0')).join('');
+  return createAtomicCardFile(app, settings, {
+    id: newCardId(),
+    title: '闪卡 ' + stamp.slice(0, 8) + '-' + stamp.slice(8),
+    folder: seed.folder,
+    created: now.toISOString(),
+    template: settings,
+    status: settings.defaultCardStatus,
+    question: '',
+    answer: '',
+    project: { field: settings.projectField, values: strings(seed.projects ?? []) },
+    categories: strings(seed.links ?? []),
+    tags: strings(seed.tags ?? []),
+    properties: seed.properties,
   });
 }

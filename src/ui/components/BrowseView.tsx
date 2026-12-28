@@ -19,7 +19,7 @@ import { EmptyState } from './EmptyState';
 export interface BrowseMemory {
   matches?: ReadonlySet<string>;
   topic?: string; status?: string; folder?: string; query?: string; sort?: SortField; descending?: boolean;
-  filtering?: boolean; fullText?: boolean; layout?: 'cards' | 'list'; path?: string; keep?: boolean;
+  filtering?: boolean; fullText?: boolean; layout?: 'cards' | 'list'; path?: string; single?: boolean; keep?: boolean;
 }
 
 export function BrowseView(props: WorkspaceProps & {
@@ -33,7 +33,7 @@ export function BrowseView(props: WorkspaceProps & {
   const [status, setStatus] = useState(memory.status ?? '');
   const [topic, setTopic] = useState(memory.topic ?? '');
   const [layout, setLayout] = useState<'cards' | 'list'>(memory.layout ?? 'cards');
-  const [single, setSingle] = useState(false);
+  const [single, setSingle] = useState(memory.single ?? false);
   const [keep, setKeep] = useState(memory.keep ?? false);
   const [filtering, setFiltering] = useState(memory.filtering ?? false);
   const [folder, setFolder] = useState(memory.folder ?? '');
@@ -51,7 +51,7 @@ export function BrowseView(props: WorkspaceProps & {
     return () => timer.unload();
   }, []);
   useLayoutEffect(() => {
-    Object.assign(memory, { topic, status, layout, keep, filtering, folder, query, sort, descending, fullText, path });
+    Object.assign(memory, { topic, status, layout, single, keep, filtering, folder, query, sort, descending, fullText, path });
   });
   useShortcuts(props, key => {
     if (single) return false;

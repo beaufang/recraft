@@ -3,7 +3,7 @@ import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
   AdHocScope, FitRequest, FitResult, ReviewHistory, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
-  ReschedulePlan, ReviewGrade, ReviewOutcome, SessionBudget, UnregisteredCard,
+  ReschedulePlan, ReviewGrade, ReviewOutcome, ScopeRule, SessionBudget, TopicCardSeed, UnregisteredCard,
 } from '../core';
 
 export type WorkspaceTab = 'hub' | 'insights' | 'browse' | 'review' | 'drafts' | 'rewrite';
@@ -11,12 +11,34 @@ export type WorkspaceTab = 'hub' | 'insights' | 'browse' | 'review' | 'drafts' |
 export interface BrowseFilter {
   topic?: string;
   status?: CardStatus | 'due' | 'short' | 'new';
+  path?: string;
+  single?: boolean;
 }
 
 export interface NavigationRequest {
   project?: string;
+  cardPath?: string;
   tab: WorkspaceTab;
   panel?: 'scope' | 'reschedule';
+}
+
+export interface TopicAddTarget {
+  readonly label: string;
+  readonly scope: AdHocScope;
+  readonly rule: ScopeRule;
+  readonly projectValue?: string;
+}
+
+export interface AddCardsToTopicOptions {
+  readonly allowMove?: boolean;
+  readonly projectValue?: string;
+}
+
+export interface AddCardsToTopicResult {
+  readonly added: number;
+  readonly moved: number;
+  readonly skipped: number;
+  readonly failed: number;
 }
 
 export interface SubmitReviewInput {
@@ -56,6 +78,10 @@ export interface RecraftViewHost {
   openOriginal(cardPath: string): Promise<void>;
   openContextNote(notePath: string): Promise<void>;
   createCard(project?: string): void;
+  createCardForTopic?(seed: TopicCardSeed): void;
+  addCardsToTopic?(
+    paths: readonly string[], rule: ScopeRule, options?: AddCardsToTopicOptions,
+  ): Promise<AddCardsToTopicResult>;
   copyAiSpec(mode?: CardSpecMode): Promise<void>;
   /** Notes that call themselves cards but have no `sr_id` yet. */
   getUnregisteredCards(): readonly UnregisteredCard[];

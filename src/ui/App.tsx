@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { projectScope, type SavedScope } from '../core';
-import type { BrowseFilter, NavigationRequest, SessionOptions, WorkspaceProps, WorkspaceTab } from './host';
+import type { BrowseFilter, NavigationRequest, SessionOptions, TopicAddTarget, WorkspaceProps, WorkspaceTab } from './host';
 import { InsightsView } from './components/InsightsView';
 import { BrowseView, type BrowseMemory } from './components/BrowseView';
 import { HubView } from './components/HubView';
@@ -10,12 +10,17 @@ import { RewriteQueueView } from './components/RewriteQueueView';
 import { ReviewSessionView } from './components/ReviewSessionView';
 import { SmoothReschedulePanel } from './components/SmoothReschedulePanel';
 import { SavedScopeEditor } from './components/SavedScopeEditor';
+import { TopicAddCardsPanel } from './components/TopicAddCardsPanel';
 
 export interface AppProps extends WorkspaceProps {
   navigationRequest?: NavigationRequest;
 }
 
-type Panel = { kind: 'scope'; scope?: SavedScope } | { kind: 'reschedule' } | { kind: 'identity' };
+type Panel =
+  | { kind: 'scope'; scope?: SavedScope }
+  | { kind: 'reschedule' }
+  | { kind: 'identity' }
+  | { kind: 'add-cards'; target: TopicAddTarget };
 const globalSession: SessionOptions = { scope: { kind: 'all' }, label: '全局混合', budget: { kind: 'unlimited' } };
 
 export function App(props: AppProps) {
@@ -36,7 +41,11 @@ export function App(props: AppProps) {
   const { navigationRequest, settings, host } = props;
   useLayoutEffect(() => {
     if (!navigationRequest) return;
-    const { project } = navigationRequest;
+    const { project, cardPath } = navigationRequest;
+    if (cardPath && navigationRequest.tab === 'browse') {
+      navigate('browse', { path: cardPath, single: true });
+      return;
+    }
     if (project && navigationRequest.tab === 'browse') {
       navigate('browse', { topic: 'project:' + project });
       return;
@@ -64,12 +73,15 @@ export function App(props: AppProps) {
         start={options => { setSession(options); navigate('review'); }} home={() => navigate('hub')} navigate={navigate} />
       : <HubView {...props} tab={tab} navigate={navigate}
         start={options => { setSession(options); navigate('review'); }}
-        editScope={scope => setPanel({ kind: 'scope', scope })} reschedule={() => setPanel({ kind: 'reschedule' })}
+        editScope={scope => setPanel({ kind: 'scope', scope })}
+        addCards={target => setPanel({ kind: 'add-cards', target })}
+        reschedule={() => setPanel({ kind: 'reschedule' })}
         identity={() => setPanel({ kind: 'identity' })}>
         {tab === 'insights' ? <InsightsView {...props} />
           : tab === 'drafts' ? <DraftTriageView {...props} />
           : tab === 'rewrite' ? <RewriteQueueView {...props} />
           : panel?.kind === 'scope' ? <SavedScopeEditor scope={panel.scope} save={save} close={close} />
+          : panel?.kind === 'add-cards' ? <TopicAddCardsPanel {...props} target={panel.target} close={close} />
           : panel?.kind === 'reschedule' ? <SmoothReschedulePanel {...props} close={close} />
           : panel?.kind === 'identity' ? <IdentityPanel {...props} close={close} /> : null}
       </HubView>}

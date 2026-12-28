@@ -1,11 +1,21 @@
 import { isCardDue } from './fsrs-scheduler';
 import type {
-  AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicOrigin, TopicSummary,
+  AdHocScope, CardRecord, FocusPriority, RecraftSettings, SavedScope, ScopeRule, TopicCardAssignment, TopicCardSeed,
+  TopicOrigin, TopicSummary,
 } from './types';
 
 export function linkTarget(raw: string): string {
   return raw.trim().replace(/^!?\[\[|\]\]$/g, '').replace(/[|#].*$/, '')
     .trim().replace(/\\/g, '/').replace(/\.md$/i, '');
+}
+
+export function formatWikilink(raw: string): string {
+  const target = linkTarget(raw);
+  return target ? '[[' + target + ']]' : '';
+}
+
+export function normalizeFolderPrefix(raw: string): string {
+  return raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 }
 
 export function projectName(raw: string): string {
@@ -52,29 +62,114 @@ function matchesTag(card: CardRecord, tag: string): boolean {
 }
 
 function normalizePathSegment(raw: string): string {
-  return raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+  return normalizeFolderPrefix(raw).toLowerCase();
+}
+
+function matchesPathPrefix(cardPath: string, prefixes: readonly string[]): boolean {
+  const path = normalizePathSegment(cardPath);
+  return prefixes.some(rawPrefix => {
+    const prefix = normalizePathSegment(rawPrefix);
+    return prefix.length > 0 && (path === prefix || path.startsWith(prefix + '/'));
+  });
+}
+
+function matchesProperty(card: CardRecord, key: string, expected: string): boolean {
+  const normalizedKey = key.trim().toLowerCase();
+  const query = expected.trim().toLowerCase();
+  return Object.entries(card.properties ?? {}).some(([name, value]) => name.toLowerCase() === normalizedKey
+    && (typeof value === 'string' ? [value] : value).some(item => item.toLowerCase().includes(query)));
 }
 
 export function matchesScopeRule(card: CardRecord, rule: ScopeRule): boolean {
   if (rule.projects?.length && !rule.projects.some(name => matchesProject(card, name))) return false;
   if (rule.links?.length && !rule.links.some(link => matchesLink(card, link))) return false;
   if (rule.tags?.length && !rule.tags.some(tag => matchesTag(card, tag))) return false;
-  if (rule.pathPrefixes?.length) {
-    const path = normalizePathSegment(card.path);
-    if (!rule.pathPrefixes.some(rawPrefix => {
-      const prefix = normalizePathSegment(rawPrefix);
-      return prefix.length > 0 && (path === prefix || path.startsWith(prefix + '/'));
-    })) return false;
-  }
+  if (rule.pathPrefixes?.length && !matchesPathPrefix(card.path, rule.pathPrefixes)) return false;
   if (!rule.properties) return true;
+  return Object.entries(rule.properties).every(([key, expected]) => matchesProperty(card, key, expected));
+}
 
-  const properties = Object.entries(card.properties ?? {});
-  return Object.entries(rule.properties).every(([key, expected]) => {
-    const normalizedKey = key.trim().toLowerCase();
-    const query = expected.trim().toLowerCase();
-    return properties.some(([name, value]) => name.toLowerCase() === normalizedKey
-      && (typeof value === 'string' ? [value] : value).some(item => item.toLowerCase().includes(query)));
-  });
+export function resolveScopeRule(scope: AdHocScope, savedScopes: readonly SavedScope[]): ScopeRule | null {
+  switch (scope.kind) {
+    case 'project': return { projects: [scope.project] };
+    case 'tag': return { tags: [scope.tag] };
+    case 'link': return { links: [scope.target] };
+    case 'saved': return savedScopes.find(item => item.id === scope.scopeId)?.rule ?? null;
+    case 'all': return {};
+  }
+}
+
+function isWritablePropertyKey(key: string): boolean {
+  const lower = key.trim().toLowerCase();
+  return !!lower && !lower.startsWith('sr_') && lower !== 'created';
+}
+
+export function buildTopicCardSeed(
+  rule: ScopeRule,
+  formatProject?: (name: string) => string,
+): TopicCardSeed {
+  const rawProject = rule.projects?.find(item => projectName(item));
+  const rawTag = rule.tags?.map(tagName).find(Boolean);
+  const rawLink = rule.links?.map(formatWikilink).find(Boolean);
+  const folder = rule.pathPrefixes?.map(normalizeFolderPrefix).find(Boolean);
+  const properties: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rule.properties ?? {})) {
+    const trimmedKey = key.trim();
+    const trimmedValue = value.trim();
+    if (isWritablePropertyKey(trimmedKey) && trimmedValue) properties[trimmedKey] = trimmedValue;
+  }
+  return {
+    ...(rawProject ? { projects: [formatProject ? formatProject(rawProject) : rawProject.trim()] } : {}),
+    ...(rawTag ? { tags: [rawTag] } : {}),
+    ...(rawLink ? { links: [rawLink] } : {}),
+    ...(folder ? { folder } : {}),
+    ...(Object.keys(properties).length ? { properties } : {}),
+  };
+}
+
+export function planTopicCardAssignment(
+  card: CardRecord,
+  rule: ScopeRule,
+  formatProject?: (name: string) => string,
+): TopicCardAssignment {
+  if (matchesScopeRule(card, rule)) {
+    return { alreadyMatches: true, projects: [], tags: [], links: [], properties: {} };
+  }
+  const projects: string[] = [];
+  if (rule.projects?.length && !rule.projects.some(name => matchesProject(card, name))) {
+    const first = rule.projects.find(item => projectName(item));
+    if (first) projects.push(formatProject ? formatProject(first) : first.trim());
+  }
+  const tags: string[] = [];
+  if (rule.tags?.length && !rule.tags.some(tag => matchesTag(card, tag))) {
+    const first = rule.tags.map(tagName).find(Boolean);
+    if (first) tags.push(first);
+  }
+  const links: string[] = [];
+  if (rule.links?.length && !rule.links.some(link => matchesLink(card, link))) {
+    const first = rule.links.map(formatWikilink).find(Boolean);
+    if (first) links.push(first);
+  }
+  const properties: Record<string, string> = {};
+  for (const [key, expected] of Object.entries(rule.properties ?? {})) {
+    const trimmedKey = key.trim();
+    const trimmedExpected = expected.trim();
+    if (!isWritablePropertyKey(trimmedKey) || !trimmedExpected) continue;
+    if (!matchesProperty(card, trimmedKey, trimmedExpected)) {
+      properties[trimmedKey] = trimmedExpected;
+    }
+  }
+  const targetFolder = rule.pathPrefixes?.length && !matchesPathPrefix(card.path, rule.pathPrefixes)
+    ? rule.pathPrefixes.map(normalizeFolderPrefix).find(Boolean)
+    : undefined;
+  return {
+    alreadyMatches: false,
+    projects,
+    tags,
+    links,
+    properties,
+    ...(targetFolder ? { targetFolder } : {}),
+  };
 }
 
 export function matchesAdHocScope(

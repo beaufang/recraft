@@ -66,6 +66,10 @@ function seed(token) {
   note('Index', 'draft', '索引顺序有什么影响？', '决定有序前缀。', '数据库');
   note('Budget', 'rewrite', '如何分配超时预算？', '扣除已用时间。', '可靠性', 'sr_note: 补充案例');
   note('Archive', 'graduated', '何时可以归档？', '确认已经内化。', '归档');
+  if (feature === 'topic-preview') {
+    mkdirSync(join(vault, 'Notes'), { recursive: true });
+    writeFileSync(join(vault, 'Notes', 'Plain.md'), '# Plain Note\n\nNot a flashcard.\n');
+  }
   if (feature === 'projects') {
     writeFileSync(join(vault, 'Plan.md'), '# Plan\n');
     for (const [name, value] of [['Retry', '["[[Plan]]", "Practice"]'], ['Index', 'Plan'], ['Budget', 'Plan B']]) {
@@ -896,6 +900,90 @@ const journeys = {
     assert(!body.includes('sr_note:') && body.includes('扣除已用时间'));
     writeFileSync(join(evidence,'restored.md'),body);
   },
+  async ['topic-preview']() {
+    async function openNote(query, expectedPath) {
+      await key('o', 'KeyO', 79, 2);
+      await see('quick switcher', visible('.prompt-input:focus'));
+      await type(query);
+      await see('note selected', contains('.suggestion-item.is-selected', query));
+      await key('Enter', 'Enter', 13);
+      await see('note active', 'app.workspace.getActiveFile()?.path===' + JSON.stringify(expectedPath));
+    }
+
+    // 1. Quick-add menu on tag topic -> create new card seeded with that tag
+    await click('[aria-label="往「可靠性」添加卡片"]');
+    await see('topic add menu', contains('.menu', '新建卡片到此主题') + ' && ' + contains('.menu', '添加已有卡片到此主题'));
+    await snapshot('01-topic-add-menu');
+    await click('.menu-item', '新建卡片到此主题');
+    await see('topic new card opened', 'app.workspace.getActiveFile()?.path.startsWith("Cards/闪卡 ")');
+    const createdName = await evaluate('app.workspace.getActiveFile().path');
+    const createdText = read(join(vault, createdName));
+    assert.match(createdText, /tags:\s+- "可靠性"/);
+
+    // 2. Add existing card (Index) to tag topic
+    await command('Open review workspace');
+    await hub();
+    await click('[aria-label="往「可靠性」添加卡片"]');
+    await click('.menu-item', '添加已有卡片到此主题');
+    await see('add existing panel', contains('.recraft-topic-picker', '向「可靠性」添加已有卡片')
+      + ' && ' + contains('.recraft-topic-picker-list', 'Index'));
+    await snapshot('02-add-existing-panel');
+    await click('.recraft-topic-picker-list .recraft-pick', 'Index');
+    await click('.recraft-topic-picker .mod-cta', '加入选中的 1 张卡片');
+    await hub();
+    await wait('Index tagged on disk', () => read(noteFile('Index')).includes('可靠性'));
+
+    // 3. Folder-based saved scope requires explicit move confirmation prompt
+    await click('.recraft-topic-tools button', '新建范围');
+    await see('scope editor', visible('.recraft-scope'));
+    await click('.recraft-scope input[name="name"]');
+    await type('架构目录');
+    await click('.recraft-scope input[name="tags"]');
+    await type('arch');
+    await click('.recraft-scope input[name="paths"]');
+    await type('Cards/Arch');
+    await click('.recraft-scope .mod-cta', '保存范围');
+    await see('saved scope card visible', visible('[aria-label="往「架构目录」添加卡片"]'));
+    await click('[aria-label="往「架构目录」添加卡片"]');
+    await click('.menu-item', '添加已有卡片到此主题');
+    await see('folder scope prompt', contains('.recraft-topic-picker', '此主题要求卡片位于「Cards/Arch/」目录'));
+    await click('.recraft-topic-picker-list .recraft-pick', 'Archive');
+    await see('move confirm warning', contains('.recraft-topic-picker .recraft-health', '移动到「Cards/Arch/」')
+      + ' && document.querySelector(".recraft-topic-picker .mod-cta").disabled === true');
+    await snapshot('03-move-confirm');
+    await click('.recraft-topic-picker .recraft-health input[type="checkbox"]');
+    await see('move submit enabled', 'document.querySelector(".recraft-topic-picker .mod-cta").disabled === false');
+    await click('.recraft-topic-picker .mod-cta', '加入并移动 1 张卡片');
+    await hub();
+    await wait('Archive moved to Cards/Arch', () => existsSync(join(vault, 'Cards', 'Arch', 'Archive.md'))
+      && !existsSync(noteFile('Archive')));
+    assert.match(read(join(vault, 'Cards', 'Arch', 'Archive.md')), /arch/);
+
+    // 4. Note-page flashcard preview: hidden on plain notes, visible on cards, opens split preview & command preview
+    await openNote('Plain', 'Notes/Plain.md');
+    await see('no preview action on plain note', '!document.querySelector(".workspace-leaf.mod-active .recraft-note-preview-action")');
+    await openNote('Retry', 'Cards/Retry.md');
+    await see('header preview action on card', visible('.workspace-leaf.mod-active .recraft-note-preview-action'));
+    await snapshot('04-note-header-action');
+    const visibleMarkdown = '[...document.querySelectorAll(".workspace-leaf-content[data-type=\\"markdown\\"]")].some(el => el.getClientRects().length > 0)';
+    await click('.workspace-leaf.mod-active .recraft-note-preview-action');
+    await see('split single-card preview', visible('.recraft-single-head')
+      + ' && ' + contains('.recraft-reading', question)
+      + ' && ' + visibleMarkdown);
+    await snapshot('05-split-preview');
+    const recraftCountAfterSplit = await evaluate(count('.workspace-leaf-content[data-type="recraft-workspace-view"]'));
+
+    // Click back on the visible Retry editor pane, open Index, and preview via command palette.
+    await click('.workspace-leaf-content[data-type="markdown"] .view-header-title', 'Retry');
+    await see('left markdown pane active', 'app.workspace.getActiveFile()?.path==="Cards/Retry.md"');
+    await openNote('Index', 'Cards/Index.md');
+    await command('Preview current flashcard');
+    await see('command preview updates existing split pane', visible('.recraft-single-head')
+      + ' && ' + contains('.recraft-reading', '索引顺序')
+      + ' && ' + count('.workspace-leaf-content[data-type="recraft-workspace-view"]') + '===' + recraftCountAfterSplit
+      + ' && ' + visibleMarkdown);
+    await snapshot('06-command-preview');
+  },
 };
 
 async function run(feature) {
@@ -921,7 +1009,11 @@ async function run(feature) {
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k]).sort();
     record('disk-check', { feature, changed });
     const expected = { drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
-    if (feature === 'projects') {
+    if (feature === 'topic-preview') {
+    mkdirSync(join(vault, 'Notes'), { recursive: true });
+    writeFileSync(join(vault, 'Notes', 'Plain.md'), '# Plain Note\n\nNot a flashcard.\n');
+  }
+  if (feature === 'projects') {
       const newNote = changed.filter(name=>/^Cards\/闪卡 .*\.md$/.test(name));
       assert.equal(newNote.length, 3);
       const required = ['.obsidian/plugins/recraft/data.json','Cards/Index.md',...newNote];
@@ -931,6 +1023,16 @@ async function run(feature) {
       assert.equal(changed.length, 2);
       assert.match(changed[0], /^\.obsidian\/plugins\/recraft\/logs\/dev-[\w-]+\.jsonl$/);
       assert.equal(changed[1], 'Cards/Retry.md');
+    } else if (feature === 'topic-preview') {
+      const newNote = changed.filter(name => /^Cards\/闪卡 .*\.md$/.test(name));
+      assert.equal(newNote.length, 1);
+      assert.deepEqual(changed, [
+        '.obsidian/plugins/recraft/data.json',
+        'Cards/Arch/Archive.md',
+        'Cards/Archive.md',
+        'Cards/Index.md',
+        ...newNote,
+      ].sort());
     } else assert.deepEqual(changed, expected[feature] ?? [], 'Unexpected writes');
   } catch (error) {
     failure = error;

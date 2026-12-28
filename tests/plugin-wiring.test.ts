@@ -30,6 +30,7 @@ vi.mock('../src/ui', () => ({
   RecraftView: class {
     constructor(public leaf: WorkspaceLeaf, public host: RecraftViewHost) {}
     renderView = vi.fn();
+    navigateTo = vi.fn();
   },
 }));
 
@@ -538,5 +539,133 @@ describe('plugin host', () => {
     expect(notice).toHaveBeenCalledWith('该卡片处于待改状态，请在待改队列中完成修订恢复。');
     expect(diskFm.sr_note).toBe('keep');
     expect(processFrontMatter).not.toHaveBeenCalled();
+  });
+
+  it('adds preview action only on flashcard notes, wires menus and command, and cleans up on unload', async () => {
+    const { MarkdownView, TFile: MockTFile } = await import('obsidian');
+    const { RecraftView } = await import('../src/ui');
+    const cardFile = Object.assign(new MockTFile(), { path: 'Cards/Card.md', basename: 'Card', extension: 'md' });
+    const plainFile = Object.assign(new MockTFile(), { path: 'Notes/Plain.md', basename: 'Plain', extension: 'md' });
+    const cardFm: Record<string, unknown> = { sr_id: 'c-1', sr_status: 'active' };
+    const wsListeners = new Map<string, (...args: unknown[]) => void>();
+    const actionBtn = { remove: vi.fn(), addClass: vi.fn(), isConnected: true };
+    let headerClick: (() => void) | undefined;
+    const mdLeaf = { parent: {}, view: undefined as unknown } as unknown as WorkspaceLeaf;
+    const mdView = Object.assign(new MarkdownView(mdLeaf), {
+      file: cardFile,
+      leaf: mdLeaf,
+      containerEl: { clientWidth: 1200, ownerDocument: {} },
+      addAction: vi.fn((_icon: string, _title: string, cb: () => void) => {
+        headerClick = cb;
+        return actionBtn;
+      }),
+    });
+    Object.assign(mdLeaf, { view: mdView });
+
+    const previewLeaf = {
+      parent: {},
+      view: undefined as unknown,
+      setViewState: vi.fn(async () => {
+        const view = new RecraftView(previewLeaf, {} as RecraftViewHost);
+        Object.assign(previewLeaf, { view });
+      }),
+    } as unknown as WorkspaceLeaf;
+    const revealLeaf = vi.fn(async () => {});
+    const createLeafBySplit = vi.fn(() => previewLeaf);
+    const allLeaves = [mdLeaf];
+    const app = {
+      vault: {
+        configDir: '.config', on: vi.fn(), adapter: { exists: () => true, append: vi.fn() },
+        getMarkdownFiles: () => [cardFile, plainFile],
+        getFileByPath: (path: string) => path === cardFile.path ? cardFile : path === plainFile.path ? plainFile : null,
+      },
+      workspace: {
+        on: (name: string, fn: (...args: unknown[]) => void) => wsListeners.set(name, fn),
+        onLayoutReady: (ready: () => void) => ready(),
+        getLeavesOfType: () => previewLeaf.view ? [previewLeaf] : [],
+        getActiveViewOfType: () => mdView,
+        iterateAllLeaves: (fn: (leaf: WorkspaceLeaf) => void) => allLeaves.forEach(fn),
+        createLeafBySplit,
+        revealLeaf,
+      },
+      metadataCache: {
+        on: vi.fn(),
+        getFirstLinkpathDest: () => null,
+        getFileCache: (target: unknown) => target === cardFile ? { frontmatter: cardFm } : { frontmatter: {} },
+      },
+      fileManager: { processFrontMatter: vi.fn() },
+      loadLocalStorage: () => 'device-1',
+    } as unknown as App;
+    const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
+    await plugin.onload();
+
+    expect(mdView.addAction).toHaveBeenCalledExactlyOnceWith('layers', '分栏预览闪卡', expect.any(Function));
+    headerClick!();
+    await vi.waitFor(() => expect(createLeafBySplit).toHaveBeenCalledExactlyOnceWith(mdLeaf, 'vertical'));
+    await vi.waitFor(() => expect((previewLeaf.view as unknown as { navigateTo: ReturnType<typeof vi.fn> }).navigateTo)
+      .toHaveBeenCalledWith('browse', undefined, undefined, 'Cards/Card.md'));
+    expect(revealLeaf).toHaveBeenCalledWith(previewLeaf);
+
+    const previewCmd = vi.mocked(plugin.addCommand).mock.calls.map(([cmd]) => cmd)
+      .find(cmd => cmd.id === 'preview-current-card')!;
+    expect(previewCmd.checkCallback!(true)).toBe(true);
+
+    const fileMenuItems: string[] = [];
+    const makeMenu = (out: string[]) => ({
+      addItem: (cb: (item: { setTitle: (t: string) => unknown; setIcon: () => unknown; setSection: () => unknown; onClick: () => unknown }) => void) => {
+        const item = {
+          setTitle(title: string) { out.push(title); return item; },
+          setIcon() { return item; },
+          setSection() { return item; },
+          onClick() { return item; },
+        };
+        cb(item);
+      },
+    });
+    wsListeners.get('file-menu')!(makeMenu(fileMenuItems), cardFile);
+    expect(fileMenuItems).toContain('预览闪卡');
+
+    const plainMenuItems: string[] = [];
+    wsListeners.get('file-menu')!(makeMenu(plainMenuItems), plainFile);
+    expect(plainMenuItems).not.toContain('预览闪卡');
+
+    // Switching the leaf to a non-card note removes the header button and disables the command.
+    mdView.file = plainFile;
+    wsListeners.get('active-leaf-change')!(mdLeaf);
+    expect(actionBtn.remove).toHaveBeenCalledTimes(1);
+    expect(previewCmd.checkCallback!(true)).toBe(false);
+
+    // Switching back restores the header button, and unload cleans it up.
+    mdView.file = cardFile;
+    wsListeners.get('active-leaf-change')!(mdLeaf);
+    expect(mdView.addAction).toHaveBeenCalledTimes(2);
+    plugin.onunload();
+    expect(actionBtn.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('assigns existing cards to a topic and respects explicit move confirmation', async () => {
+    const { host, diskFm, file } = await setup();
+    const renameFile = vi.fn(async (_file: unknown, dest: string) => { file.path = dest; });
+    const createFolder = vi.fn();
+    Object.assign(host, {});
+    const pluginApp = (host as unknown as { app?: App });
+    void pluginApp;
+    // Patch rename/createFolder on the mock app through the fileManager/vault used by setup().
+    const { plugin, host: h2, diskFm: fm2, file: f2 } = await setup();
+    Object.assign(plugin.app.fileManager, { renameFile });
+    Object.assign(plugin.app.vault, {
+      getAbstractFileByPath: () => null,
+      createFolder,
+    });
+    void host; void diskFm; void file;
+    const skipped = await h2.addCardsToTopic!([f2.path], { tags: ['systems'], pathPrefixes: ['Cards/Arch'] }, { allowMove: false });
+    expect(skipped).toEqual({ added: 0, moved: 0, skipped: 1, failed: 0 });
+    expect(fm2.tags).toBeUndefined();
+    expect(renameFile).not.toHaveBeenCalled();
+
+    const applied = await h2.addCardsToTopic!([f2.path], { tags: ['systems'], pathPrefixes: ['Cards/Arch'] }, { allowMove: true });
+    expect(applied).toEqual({ added: 1, moved: 1, skipped: 0, failed: 0 });
+    expect(fm2.tags).toEqual(['systems']);
+    expect(renameFile).toHaveBeenCalledWith(f2, 'Cards/Arch/Test.md');
   });
 });

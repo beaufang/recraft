@@ -21,5 +21,6 @@
 | [insights](insights.md) | 趋势、样本门槛、主题、日历与明细 | 无 |
 | [drafts](drafts.md) | 单卡与列表审阅、加入复习 | Index |
 | [rewrite](rewrite.md) | 找到批注、完成修订 | Budget |
+| [topic-preview](topic-preview.md) | 复习主题快速建卡/纳入已有卡片（含目录移动提示）、笔记原页分栏预览闪卡 | 设置、新草稿、Index 与移入目录的 Archive |
 
 新增条目沿用同样的四个二级标题，新增路径同步补充 `journeys`、种子、允许变化的文件和验证证据。

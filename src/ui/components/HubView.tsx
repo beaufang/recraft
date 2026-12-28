@@ -4,10 +4,10 @@ import { Component } from 'obsidian';
 import { useEffect, useId, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import {
-  mirroredTopic, projectKey, projectName, buildReviewQueue, resolveCardPolicy, summarizeTopics, type AdHocScope, type SavedScope, type SessionBudget,
-  type TopicSummary,
+  buildTopicCardSeed, mirroredTopic, projectKey, projectName, resolveScopeRule, buildReviewQueue, resolveCardPolicy,
+  summarizeTopics, type AdHocScope, type SavedScope, type SessionBudget, type TopicSummary,
 } from '../../core';
-import type { BrowseFilter, SessionOptions, WorkspaceProps, WorkspaceTab } from '../host';
+import type { BrowseFilter, SessionOptions, TopicAddTarget, WorkspaceProps, WorkspaceTab } from '../host';
 import { showMenu } from '../menu';
 import { createScopeId } from '../scopes';
 
@@ -22,6 +22,7 @@ interface Props extends WorkspaceProps {
   navigate: (tab: WorkspaceTab, filter?: BrowseFilter) => void;
   start: (options: SessionOptions) => void;
   editScope: (scope?: SavedScope) => void;
+  addCards?: (target: TopicAddTarget) => void;
   reschedule: () => void;
   identity: () => void;
   children?: ComponentChildren;
@@ -99,7 +100,7 @@ function bareName(label: string): string {
   return label.replace(/^\[\[(.*)\]\]$/, '$1').replace(/^#/, '');
 }
 
-function Dashboard({ cards, host, settings, start, editScope, reschedule, identity, navigate, projects }: Props & { projects: Projects }) {
+function Dashboard({ cards, host, settings, start, editScope, addCards, reschedule, identity, navigate, projects }: Props & { projects: Projects }) {
   const healthLabel = useId();
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -246,6 +247,20 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
           const setPaused = (paused: boolean) => replace(savedScopes.map(item =>
             item.id === topic.id ? { ...item, paused } : item));
           const source = topicSource(topic, saved);
+          const scope = topicScope(topic);
+          const rule = resolveScopeRule(scope, savedScopes) ?? {};
+          const formatProject = (name: string) => projectValue(name);
+          const createInTopic = () => {
+            if (project && topic.origin === 'project') host.createCard(projectValue(project));
+            else if (host.createCardForTopic) host.createCardForTopic(buildTopicCardSeed(rule, formatProject));
+            else host.createCard();
+          };
+          const openAddExisting = () => addCards?.({
+            label: bareName(topic.label),
+            scope,
+            rule,
+            projectValue: project ? projectValue(project) : undefined,
+          });
           return <article key={topic.kind + ':' + topic.id}
             class={'recraft-topic' + (topic.paused ? ' is-paused' : '')
               + (topic.priority === 'high' ? ' is-priority' : '')}>
@@ -257,6 +272,12 @@ function Dashboard({ cards, host, settings, start, editScope, reschedule, identi
                   ? settings.favorites.filter(value => value !== key) : [...settings.favorites, key] })}>
                 <Icon name="star" />
               </button>
+              <button class="recraft-topic-add" aria-label={'往「' + bareName(topic.label) + '」添加卡片'}
+                title="往此主题添加卡片" aria-haspopup="menu"
+                onClick={event => showMenu(event.currentTarget, event, [
+                  { title: '新建卡片到此主题', icon: 'plus', onClick: createInTopic },
+                  { title: '添加已有卡片到此主题', icon: 'list-plus', onClick: openAddExisting },
+                ])}><Icon name="plus" /></button>
               <button class="recraft-topic-more" aria-label={'更多操作：' + topic.label}
                 onClick={event => showMenu(event.currentTarget, event, [
                   project ? {

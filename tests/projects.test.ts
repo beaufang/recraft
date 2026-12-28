@@ -4,8 +4,8 @@ import {
   buildReviewQueue, DEFAULT_SETTINGS, indexHistory, matchesScopeRule, projectScope, summarizeTopics,
 } from '../src/core';
 import { buildCardRecordFromFrontmatter } from '../src/obsidian/indexer';
-import { createTemplateCard } from '../src/obsidian/card-creator';
-import { writeCardStatus } from '../src/obsidian/frontmatter';
+import { createTemplateCard, createTemplateCardForTopic } from '../src/obsidian/card-creator';
+import { applyTopicAssignmentToFrontmatter, moveCardToFolder, writeCardStatus } from '../src/obsidian/frontmatter';
 import { mergeSettings } from '../src/settings';
 import { card, now, scope } from './core-fixtures';
 
@@ -83,5 +83,65 @@ describe('project membership', () => {
       update(fm) } } as unknown as App;
     await expect(writeCardStatus(host, file, 'paused', undefined, { id: 'other', status: 'active' })).rejects.toThrow();
     expect(fm.sr_status).toBe('active');
+  });
+
+  it('creates topic cards with tags, links, properties and folder without forcing unrelated currentProject', async () => {
+    const create = vi.fn(async (path: string, text: string) => ({ path, text }));
+    const createFolder = vi.fn();
+    const vault = { getAbstractFileByPath: () => null, createFolder, create };
+    const host = { vault } as unknown as App;
+    const settings = { ...DEFAULT_SETTINGS, currentProject: '[[Default]]' };
+    await createTemplateCardForTopic(host, settings, {
+      tags: ['systems'],
+      links: ['[[Guide]]'],
+      folder: 'Cards/Systems',
+      properties: { type: 'concept', tags: 'extra' },
+    });
+    const [createdPath, content] = create.mock.calls[0]!;
+    expect(createdPath).toMatch(/^Cards\/Systems\/闪卡 /);
+    expect(content).toContain('categories:\n  - "[[Guide]]"');
+    expect(content).toContain('tags:\n  - "systems"\n  - "extra"');
+    expect(content).toContain('type: "concept"');
+    expect(content).not.toContain('Default');
+    expect(createFolder).toHaveBeenCalledWith('Cards/Systems');
+  });
+
+  it('appends topic attributes without overwriting existing values and moves cards safely', async () => {
+    const data: Record<string, unknown> = {
+      sr_id: 'c1', sr_status: 'active', tags: 'existing', Type: 'draft', project: 'Old',
+    };
+    const changed = applyTopicAssignmentToFrontmatter(data, {
+      alreadyMatches: false,
+      projects: ['[[Plan]]'],
+      links: ['[[Guide]]'],
+      tags: ['systems', 'existing'],
+      properties: { type: 'concept', owner: 'Alice' },
+    }, 'project');
+    expect(changed).toBe(true);
+    expect(data).toEqual({
+      sr_id: 'c1',
+      sr_status: 'active',
+      tags: ['existing', 'systems'],
+      Type: ['draft', 'concept'],
+      project: ['Old', '[[Plan]]'],
+      categories: ['[[Guide]]'],
+      owner: 'Alice',
+    });
+
+    const renameFile = vi.fn();
+    const createFolder = vi.fn();
+    const existing = new Set(['Cards/Arch/Test.md']);
+    const host = {
+      vault: {
+        getAbstractFileByPath: (path: string) => existing.has(path) ? ({ path } as TFile) : null,
+        createFolder,
+      },
+      fileManager: { renameFile },
+    } as unknown as App;
+    const moved = await moveCardToFolder(host, file, 'Cards/Arch', ['Private']);
+    expect(moved).toBe('Cards/Arch/Test 2.md');
+    expect(createFolder).toHaveBeenCalledWith('Cards/Arch');
+    expect(renameFile).toHaveBeenCalledWith(file, 'Cards/Arch/Test 2.md');
+    await expect(moveCardToFolder(host, file, 'Private/Secret', ['Private'])).rejects.toThrow();
   });
 });

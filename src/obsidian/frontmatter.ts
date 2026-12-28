@@ -5,13 +5,18 @@ import {
   generateCardId,
   isSameFsrsState,
   isValidFsrsCardState,
+  linkTarget,
   MIN_FSRS_STABILITY,
   normalizeCardId,
+  projectKey,
+  tagName,
   type CardStatus,
   type FsrsCardState,
   type FsrsLearningState,
   type ReviewOutcome,
+  type TopicCardAssignment,
 } from '../core';
+import { isExcludedVaultPath, normalizeVaultPath } from './paths';
 
 export class CardConflictError extends Error {
   constructor(message = 'Review changed.') {
@@ -316,4 +321,161 @@ export function extractCardProperties(
     }
   }
   return Object.fromEntries(entries);
+}
+
+function findFrontmatterKey(fm: Record<string, unknown>, target: string): string {
+  const lower = target.toLowerCase();
+  return Object.keys(fm).find(key => key.toLowerCase() === lower) ?? target;
+}
+
+function appendFrontmatterValues(
+  fm: Record<string, unknown>,
+  targetKey: string,
+  values: readonly string[],
+  matches: (existing: string, incoming: string) => boolean,
+): boolean {
+  if (!values.length) return false;
+  const key = findFrontmatterKey(fm, targetKey);
+  let changed = false;
+  for (const raw of values) {
+    const value = raw.trim();
+    if (!value) continue;
+    const current = fm[key];
+    if (Array.isArray(current)) {
+      const items: unknown[] = Array.from(current);
+      const exists = items.some(item => {
+        const text = scalarText(item);
+        return text.length > 0 && matches(text, value);
+      });
+      if (!exists) {
+        items.push(value);
+        fm[key] = items;
+        changed = true;
+      }
+    } else {
+      const text = scalarText(current);
+      if (!text) {
+        fm[key] = [value];
+        changed = true;
+      } else if (!matches(text, value)) {
+        fm[key] = [current, value];
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+export function applyTopicAssignmentToFrontmatter(
+  fm: Record<string, unknown>,
+  assignment: TopicCardAssignment,
+  projectField: string,
+): boolean {
+  if (assignment.alreadyMatches) return false;
+  let changed = false;
+  if (assignment.projects.length && projectField.trim()) {
+    changed = appendFrontmatterValues(
+      fm, projectField.trim(), assignment.projects, (a, b) => projectKey(a) === projectKey(b),
+    ) || changed;
+  }
+  if (assignment.links.length) {
+    changed = appendFrontmatterValues(
+      fm, 'categories', assignment.links, (a, b) => linkTarget(a).toLowerCase() === linkTarget(b).toLowerCase(),
+    ) || changed;
+  }
+  if (assignment.tags.length) {
+    changed = appendFrontmatterValues(
+      fm, 'tags', assignment.tags.map(tagName), (a, b) => tagName(a).toLowerCase() === tagName(b).toLowerCase(),
+    ) || changed;
+  }
+  const projectFieldLower = projectField.trim().toLowerCase();
+  for (const [rawKey, rawValue] of Object.entries(assignment.properties)) {
+    const key = rawKey.trim();
+    const value = rawValue.trim();
+    const lower = key.toLowerCase();
+    if (!key || !value || lower.startsWith('sr_') || lower === 'created') continue;
+    if (lower === projectFieldLower) {
+      changed = appendFrontmatterValues(
+        fm, projectField.trim(), [value], (a, b) => a.toLowerCase().includes(b.toLowerCase()),
+      ) || changed;
+    } else if (lower === 'tags') {
+      changed = appendFrontmatterValues(
+        fm, 'tags', [tagName(value)], (a, b) => tagName(a).toLowerCase().includes(tagName(b).toLowerCase()),
+      ) || changed;
+    } else if (lower === 'categories') {
+      changed = appendFrontmatterValues(
+        fm, 'categories', [value], (a, b) => a.toLowerCase().includes(b.toLowerCase()),
+      ) || changed;
+    } else {
+      const actualKey = findFrontmatterKey(fm, key);
+      const current = fm[actualKey];
+      const contains = (item: string) => item.toLowerCase().includes(value.toLowerCase());
+      if (Array.isArray(current)) {
+        const items: unknown[] = Array.from(current);
+        if (!items.some(item => contains(scalarText(item)))) {
+          items.push(value);
+          fm[actualKey] = items;
+          changed = true;
+        }
+      } else {
+        const text = scalarText(current);
+        if (!text) {
+          fm[actualKey] = value;
+          changed = true;
+        } else if (!contains(text)) {
+          fm[actualKey] = [current, value];
+          changed = true;
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+export async function writeTopicAssignment(
+  app: App,
+  file: TFile,
+  assignment: TopicCardAssignment,
+  projectField: string,
+): Promise<boolean> {
+  let changed = false;
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    if (!readCardFrontmatter(fm)) throw new CardConflictError('Not a card.');
+    changed = applyTopicAssignmentToFrontmatter(fm, assignment, projectField);
+  });
+  return changed;
+}
+
+export async function moveCardToFolder(
+  app: App,
+  file: TFile,
+  targetFolder: string,
+  excludedFolders: readonly string[],
+): Promise<string> {
+  const parts = normalizeVaultPath(targetFolder).split('/').map(part => part.trim()).filter(Boolean);
+  if (!parts.length || parts.some(part => part === '.' || part === '..')) {
+    throw new Error('目标目录路径无效。');
+  }
+  const folderPath = parts.join('/');
+  const normalizedFilePath = normalizeVaultPath(file.path);
+  if (normalizedFilePath.toLowerCase().startsWith(folderPath.toLowerCase() + '/')) {
+    return file.path;
+  }
+  const baseName = file.basename;
+  let dest = `${folderPath}/${baseName}.md`;
+  for (let suffix = 2; ; suffix++) {
+    if (isExcludedVaultPath(dest, excludedFolders)) {
+      throw new Error('目标目录位于排除目录中，已阻止移动。');
+    }
+    const existing = app.vault.getAbstractFileByPath(dest);
+    if (!existing || existing === file) break;
+    dest = `${folderPath}/${baseName} ${suffix}.md`;
+  }
+  let parent = '';
+  for (const part of parts) {
+    parent = parent ? `${parent}/${part}` : part;
+    if (!app.vault.getAbstractFileByPath(parent)) await app.vault.createFolder(parent);
+  }
+  await app.fileManager.renameFile(file, dest);
+  return dest;
 }

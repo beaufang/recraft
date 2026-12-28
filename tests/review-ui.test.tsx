@@ -1420,3 +1420,73 @@ describe('Obsidian hover tooltip hygiene', () => {
     expect(root.querySelector('nav[aria-label], div[aria-label], section[aria-label], aside[aria-label]')).toBeNull();
   });
 });
+
+describe('topic quick-add and direct card preview', () => {
+  it('creates new cards or assigns existing cards for any review topic, with move confirmation for folder scopes', async () => {
+    const { props } = fixture();
+    const createCardForTopic = vi.fn();
+    const addCardsToTopic = vi.fn(async () => ({ added: 1, moved: 1, skipped: 0, failed: 0 }));
+    const host = { ...props.host, createCardForTopic, addCardsToTopic };
+    const cards = [
+      card('Alpha', { path: 'Cards/Arch/Alpha.md', tags: ['systems'] }),
+      card('Beta', { path: 'Cards/Beta.md', tags: ['other'] }),
+    ];
+    const folderScope = scope('arch-dir', { tags: ['systems'], pathPrefixes: ['Cards/Arch'] });
+    const settings = { ...props.settings, savedScopes: [folderScope] };
+
+    await act(() => {
+      render(<RecraftApp {...props} host={host} cards={cards} settings={settings} />, root);
+    });
+
+    // Quick-add menu on a tag topic creates a card seeded with that tag.
+    const otherTopic = topicCard('other');
+    await act(() => otherTopic.querySelector<HTMLButtonElement>('.recraft-topic-add')!.click());
+    await act(() => { menuItem('新建卡片到此主题').click!(); });
+    expect(createCardForTopic).toHaveBeenCalledWith({ tags: ['other'] });
+
+    // Quick-add on a folder-based saved scope opens TopicAddCardsPanel and requires move confirmation.
+    const archTopic = topicCard('arch-dir');
+    await act(() => archTopic.querySelector<HTMLButtonElement>('.recraft-topic-add')!.click());
+    await act(() => { menuItem('添加已有卡片到此主题').click!(); });
+    expect(root.textContent).toContain('向「arch-dir」添加已有卡片');
+    expect(root.textContent).toContain('Beta');
+    expect(root.textContent).not.toContain('Alpha');
+
+    const cardCheckbox = [...root.querySelectorAll<HTMLInputElement>('.recraft-topic-picker-list input[type="checkbox"]')][0]!;
+    await act(() => { cardCheckbox.click(); });
+    expect(root.textContent).toContain('确认同时将这 1 张卡片移动到「Cards/Arch/」');
+    const submitBtn = button('加入并移动 1 张卡片');
+    expect(submitBtn.disabled).toBe(true);
+
+    const confirmBox = [...root.querySelectorAll<HTMLInputElement>('.recraft-health input[type="checkbox"]')][0]!;
+    await act(() => { confirmBox.click(); });
+    expect(button('加入并移动 1 张卡片').disabled).toBe(false);
+
+    await act(async () => { button('加入并移动 1 张卡片').click(); });
+    expect(addCardsToTopic).toHaveBeenCalledWith(['Cards/Beta.md'], folderScope.rule, {
+      allowMove: true,
+      projectValue: undefined,
+    });
+  });
+
+  it('jumps directly to single-card preview when navigated with a cardPath', async () => {
+    const { props } = fixture();
+    const readCardMarkdown = vi.fn(async (path: string) => `# ${path}\n\n---\n\n## 解析\nanswer`);
+    const host = { ...props.host, readCardMarkdown };
+    const cards = [card('First', { path: 'Cards/First.md' }), card('Second', { path: 'Cards/Second.md' })];
+
+    await act(() => {
+      render(<RecraftApp {...props} host={host} cards={cards}
+        navigationRequest={{ tab: 'browse', cardPath: 'Cards/Second.md' }} />, root);
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(root.querySelector('.recraft-single-head')).toBeTruthy();
+    expect(root.querySelector('.recraft-counter')?.textContent).toBe('2 / 2');
+    expect(readCardMarkdown).toHaveBeenCalledWith('Cards/Second.md');
+
+    await act(() => button('返回列表').click());
+    expect(root.querySelector('.recraft-single-head')).toBeNull();
+    expect(root.querySelector('.recraft-browse-head')).toBeTruthy();
+  });
+});

@@ -38,4 +38,4 @@
 - 先减后增，最小 diff，不写只为假想扩展服务的透传层。
 - 单元测试聚焦 `src/core/` 纯逻辑、边界条件与状态机（如代码块内的 `---`/`##`、次日 04:00 刷新边界、惰性新卡与水蛭判定），测行为不测内部实现。
 - 改动 Frontmatter 字段或 Markdown 解析约定前，同步更新 [ARCHITECTURE.md](ARCHITECTURE.md) 与 [docs/ai-card-spec.md](docs/ai-card-spec.md)。
-- 正式发布按 [发布流程](docs/release.md) 执行，由数字标签触发 GitHub Actions。更新版本号时须同步 `manifest.json`、`package.json`、`package-lock.json`、`versions.json` 与 [CHANGELOG.md](CHANGELOG.md)。
+- 按 [发布流程](docs/release.md) 执行。默认推送数字标签直接发布正式版，体验版和原样转正仅从 `beta` 手动运行 Release。正式版先发布再同步 `main`，其 CI 通过即完成。更新版本号时须同步 `manifest.json`、`package.json`、`package-lock.json`、`versions.json` 与 [CHANGELOG.md](CHANGELOG.md)。

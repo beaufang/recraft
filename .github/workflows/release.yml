@@ -3,7 +3,13 @@ name: Release
 on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
-  workflow_dispatch: {} # Validate only, even if dispatched against a tag.
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: 'Run on beta only. Checked publishes a BRAT pre-release. Unchecked promotes that exact release.'
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
@@ -22,33 +28,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - name: Validate version and prepare notes
+      - name: Validate release channel and version
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-            test -n "$latest"
-            node scripts/release-notes.mjs "$GITHUB_REF_NAME" "$latest" > "$RUNNER_TEMP/notes.md"
-          else
-            node scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
-          fi
+          mode=$(node scripts/release-policy.mjs mode)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          tag=$(node -p 'require("./manifest.json").version')
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test -n "$latest"
+          node scripts/release-notes.mjs "$tag" "$latest" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - run: npm ci
       - run: npm run check
       - run: npm run build
-      - name: Verify plugin assets
+      - name: Verify reproducible plugin assets
         run: |
           for file in main.js manifest.json styles.css; do test -s "$file"; done
-          git diff --exit-code -- manifest.json
-          sha256sum main.js manifest.json styles.css | tee "$RUNNER_TEMP/assets.sha256"
+          sha256sum main.js manifest.json styles.css > "$RUNNER_TEMP/assets.sha256"
+          node esbuild.config.mjs
+          git diff --exit-code HEAD -- manifest.json
+          sha256sum -c "$RUNNER_TEMP/assets.sha256"
       - name: Attest plugin assets
-        if: github.event_name == 'push'
+        if: steps.release.outputs.mode != 'promote'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           create-storage-record: false
@@ -56,16 +66,8 @@ jobs:
             main.js
             manifest.json
             styles.css
-      - name: Publish only after verifying all three draft attachments
-        if: github.event_name == 'push'
+      - name: Publish or promote the verified build
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          gh release create "$tag" --verify-tag --draft --target "$GITHUB_SHA" \
-            --title "Recraft $tag" --notes-file "$RUNNER_TEMP/notes.md" \
-            main.js manifest.json styles.css
-          gh release download "$tag" --dir "$RUNNER_TEMP/download"
-          cd "$RUNNER_TEMP/download"
-          sha256sum -c "$RUNNER_TEMP/assets.sha256"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: node scripts/release-policy.mjs publish

@@ -6,7 +6,24 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  stable-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Match main manifest to published stable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-policy.mjs stable
+
   verify:
     runs-on: ubuntu-latest
     steps:

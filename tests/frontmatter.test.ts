@@ -6,7 +6,7 @@ import {
 import { readCardRecord, scanCardFile } from '../src/obsidian/indexer';
 import {
   applyReview, buildReviewQueue, DEFAULT_SETTINGS, MIN_FSRS_STABILITY,
-  planSmoothReschedule, previewReview, summarizeTopics,
+  parseCardLog, planSmoothReschedule, previewReview, serializeCardLogEntry, summarizeTopics,
 } from '../src/core';
 
 const file = { path: 'Notes/Q.md', basename: 'Q' } as TFile;
@@ -224,9 +224,56 @@ describe('card frontmatter', () => {
     expect(await writeCardId(app, file, 'card-10')).toBe(false);
     expect(processFrontMatter).toHaveBeenCalledTimes(2);
     expect(readCardRecord(app, file, DEFAULT_SETTINGS)?.id).toBe('card-9');
-    expect(await writeCardId(app, file, 'card-11', true)).toBe(true);
+    await writeCardId(app, file, 'card-11', true);
     expect(fm).toEqual({ sr_id: 'card-11', sr_status: 'active' });
     expect(readLatestCardStatus(app, file)).toBe('active');
+  });
+
+  it('clears sr_log when forcing a new identity and resets stale sr_log on inert new cards', async () => {
+    const stale = serializeCardLogEntry({
+      ts: '2025-01-01T00:00:00.000Z', rating: 3, state: 'new', elapsedDays: 0, scheduledDays: 1,
+    });
+    const fm: Record<string, unknown> = { sr_id: 'card-1', sr_status: 'active', sr_log: stale };
+    const { app } = host(fm);
+    expect(await writeCardId(app, file, 'card-2', true)).toBe(true);
+    expect(fm).toEqual({ sr_id: 'card-2', sr_status: 'active' });
+
+    // A copied note whose scheduling fields were removed manually still carries stale sr_log hidden by CSS.
+    fm.sr_log = stale;
+    expect(readCardFrontmatter(fm)?.fsrsError).toBeUndefined();
+    const t1 = new Date('2026-03-01T10:00:00.123Z');
+    const { rawLog } = await commitCardReview(app, file, null, disk =>
+      applyReview(disk.fsrs, disk.id, 3, t1, { enableFuzz: false }), 1800);
+    expect(parseCardLog(rawLog, 'card-2')).toHaveLength(1);
+    expect(parseCardLog(rawLog, 'card-2')[0]).toMatchObject({ ts: t1.toISOString(), rating: 3, state: 'new', durationMs: 1800 });
+  });
+
+  it('never blocks reviews for corrupted sr_log, silently heals bad segments, and reverts sr_log on undo', async () => {
+    const good = serializeCardLogEntry({
+      ts: '2026-01-01T00:00:00.000Z', rating: 3, state: 'new', elapsedDays: 0, scheduledDays: 1, durationMs: 1000,
+    });
+    const fm: Record<string, unknown> = { ...scheduled, sr_status: 'active', sr_log: `${good};broken-segment` };
+    const { app } = host(fm);
+    expect(readCardFrontmatter(fm)?.fsrsError).toBeUndefined();
+    const before = readCardFrontmatter(fm)!.fsrs!;
+    const t2 = new Date('2026-02-02T00:00:00.456Z');
+    const { outcome, rawLog } = await commitCardReview(app, file, before, disk =>
+      applyReview(disk.fsrs, disk.id, 4, t2, { enableFuzz: false }), 2200);
+    expect(fm.sr_log).toBe(rawLog);
+    expect(rawLog).not.toContain('broken-segment');
+    expect(parseCardLog(rawLog, 'card-1')).toHaveLength(2);
+
+    const restored = await restoreCardSchedulingState(app, file, before, outcome.nextState);
+    expect(restored).toBe(good);
+    expect(fm.sr_log).toBe(good);
+
+    // Non-string sr_log resets cleanly on next review.
+    fm.sr_log = ['corrupted'];
+    expect(readCardFrontmatter(fm)?.fsrsError).toBeUndefined();
+    const { rawLog: resetLog } = await commitCardReview(app, file, before, disk =>
+      applyReview(disk.fsrs, disk.id, 2, t2, { enableFuzz: false }), 900);
+    expect(parseCardLog(resetLog, 'card-1')).toHaveLength(1);
+    expect(parseCardLog(resetLog, 'card-1')[0]).toMatchObject({ rating: 2, durationMs: 900 });
   });
 
   it('ignores excluded paths before looking at the frontmatter', () => {

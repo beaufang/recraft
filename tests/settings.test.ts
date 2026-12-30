@@ -32,6 +32,13 @@ describe('mergeSettings', () => {
     expect(mergeSettings({ copyCurrentProject: true }).copyCurrentProject).toBe(true);
   });
 
+  it('keeps hideLogProperty on by default and only turns off on explicit false', () => {
+    for (const raw of [undefined, null, 1, 'false', true]) {
+      expect(mergeSettings({ hideLogProperty: raw }).hideLogProperty).toBe(true);
+    }
+    expect(mergeSettings({ hideLogProperty: false }).hideLogProperty).toBe(false);
+  });
+
   it('preserves valid bounds and sanitizes lists and aliases individually', () => {
     const settings = mergeSettings({
       excludedFolders: [' Secret ', 1, ''], defaultCardFolder: ' My cards ', desiredRetention: 0.97,
@@ -43,6 +50,7 @@ describe('mergeSettings', () => {
     });
     expect(settings).toEqual({
       openOnStartup: false,
+      hideLogProperty: true,
       projectField: 'project', currentProject: '', copyCurrentProject: false, favorites: [],
       swipeLeft: 'reveal', swipeRight: 'hint', browseSwipe: 'normal', previousWeights: null,
       cardTemplate: 'simple', defaultCardStatus: 'active', inheritSourceMetadata: true, linkSource: true,

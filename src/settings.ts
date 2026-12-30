@@ -129,6 +129,7 @@ export function mergeSettings(raw: unknown): RecraftSettings {
   const started = trimmed(source.vacationStartedAt);
   return {
     openOnStartup: source.openOnStartup === true,
+    hideLogProperty: source.hideLogProperty !== false,
     excludedFolders: folders.length || (Array.isArray(source.excludedFolders) && !source.excludedFolders.length)
       ? folders : defaults.excludedFolders,
     defaultCardFolder: trimmed(source.defaultCardFolder) || defaults.defaultCardFolder,
@@ -295,6 +296,8 @@ export class RecraftSettingTab extends PluginSettingTab {
       group('工作台',
         toggle('启动时打开 Recraft', '打开库后自动显示 Recraft 工作台。',
           () => plugin.settings.openOnStartup, openOnStartup => ({ openOnStartup })),
+        toggle('在属性栏隐藏复习历史', '在笔记属性面板中隐藏 sr_log 字段；切换到源码模式仍可查看。',
+          () => plugin.settings.hideLogProperty, hideLogProperty => ({ hideLogProperty })),
       ),
       group('扫描范围',
         field('排除文件夹', '多个库内路径用逗号分隔，其中的笔记不会被识别为卡片或读取为来源。',

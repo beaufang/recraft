@@ -4,8 +4,8 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  applyReview, DEFAULT_SETTINGS, indexHistory, previewReview, type CardRecord, type IdConflict, type RecraftSettings,
-  type ReviewOutcome, type SavedScope, type UnregisteredCard,
+  applyReview, DEFAULT_SETTINGS, indexHistory, previewReview, serializeCardLogEntry, type CardRecord, type IdConflict,
+  type RecraftSettings, type ReviewOutcome, type SavedScope, type UnregisteredCard,
 } from '../src/core';
 import { commitCardReview, readCardFrontmatter } from '../src/obsidian/frontmatter';
 import { App as RecraftApp } from '../src/ui/App';
@@ -1294,13 +1294,12 @@ describe('insights and touch workflows', () => {
 
   it('marks a difficult active card for revision only on explicit save, never from history alone', async () => {
     const { props, host, updateCardStatus, submitReview } = fixture();
-    const readHistory = async () => ({
-      entries: [1, 2, 3].map(i => ({
-        cardId: 'card-1', cardPath: 'Test.md', rating: 1 as const, state: 'review' as const,
-        elapsedDays: 1, scheduledDays: 2, durationMs: 2000, ts: new Date(Date.now() - i * 86400000).toISOString(),
-      })), files: 1, failed: 0, conflicts: 0, duplicates: 0, invalid: 0, legacy: 0,
-    });
-    await act(() => { render(<RecraftApp {...props} host={{ ...host, readHistory }} />, root); });
+    const rawLog = [1, 2, 3].map(i => serializeCardLogEntry({
+      rating: 1, state: 'review', elapsedDays: 1, scheduledDays: 2, durationMs: 2000,
+      ts: new Date(Date.now() - i * 86400000).toISOString(),
+    })).join(';');
+    const cards = [{ ...props.cards[0]!, fsrs: review(), rawLog }];
+    await act(() => { render(<RecraftApp {...props} cards={cards} host={host} />, root); });
     await act(() => button('洞察').click());
     await flush();
     await act(() => root.querySelector<HTMLButtonElement>('.rc-case > button')!.click());
@@ -1318,31 +1317,35 @@ describe('insights and touch workflows', () => {
     expect(submitReview).not.toHaveBeenCalled();
   });
 
-  it('reads history on demand, drills into a calendar day and opens the current path without writes', async () => {
+  it('reads history lazily from card sr_log, drills into a calendar day and opens the current path without writes', async () => {
     const { props, submitReview, updateSettings, host } = fixture();
     const openOriginal = vi.fn();
-    const readHistory = vi.fn(async () => ({
-      entries: Array.from({ length: 24 }, (_, i) => ({
-        cardId: 'card-1', cardPath: 'old.md', rating: 3 as const, state: 'review' as const,
-        elapsedDays: 1, scheduledDays: 2, durationMs: 2000, ts: new Date(Date.now() - i * 86400000).toISOString(),
-      })), files: 1, failed: 0, conflicts: 0, duplicates: 0, invalid: 0, legacy: 0,
-    }));
+    const rawLog = [
+      ...Array.from({ length: 24 }, (_, i) => serializeCardLogEntry({
+        rating: 3, state: 'review', elapsedDays: 1, scheduledDays: 2, durationMs: 2000,
+        ts: new Date(Date.now() - i * 86400000).toISOString(),
+      })),
+      'corrupted-segment',
+    ].join(';');
+    const cards = [{ ...props.cards[0]!, fsrs: review(), rawLog }];
     await act(() => {
-      render(<RecraftApp {...props} host={{ ...host, readHistory, openOriginal }} />, root);
+      render(<RecraftApp {...props} cards={cards} host={{ ...host, openOriginal }} />, root);
     });
-    expect(readHistory).not.toHaveBeenCalled();
     await act(() => button('洞察').click());
     await flush();
     expect(root.querySelector('.rc-metrics')?.textContent).toContain('100.0%');
     expect(root.querySelectorAll('.rc-point')).toHaveLength(10);
+    expect(root.textContent).not.toContain('格式错误');
+    expect(root.textContent).not.toContain('统计口径');
     await act(() => button('7 天').click());
     expect(root.textContent).toContain('满 20 次');
     await act(() => button('日历').click());
+    expect(root.textContent).not.toContain('个性化复习节奏');
     await act(() => root.querySelector<HTMLButtonElement>('.rc-calendar button:last-child')!.click());
     expect(root.querySelectorAll('.rc-record')).toHaveLength(1);
+    expect(root.textContent).not.toContain('个性化复习节奏');
     await act(() => root.querySelector<HTMLButtonElement>('.rc-record')!.click());
     expect(openOriginal).toHaveBeenCalledWith(props.cards[0]!.path);
-    expect(readHistory).toHaveBeenCalledTimes(1);
     expect(submitReview).not.toHaveBeenCalled();
     expect(updateSettings).not.toHaveBeenCalled();
   });
@@ -1354,51 +1357,88 @@ describe('personalization controls', () => {
     fsrs: review({ lastReview: now.toISOString(), reps: 7 }),
   }));
   const series = Array.from({ length: 7 }, (_, i) => cards.map(c => ({
-    cardId: c.id, cardPath: c.path, ts: new Date(now.getTime() - (6 - i) * 86400000).toISOString(),
+    cardId: c.id, ts: new Date(now.getTime() - (6 - i) * 86400000).toISOString(),
     state: i === 0 ? 'new' as const : 'review' as const, elapsedDays: i ? 1 : 0, scheduledDays: 1, rating: 3 as const,
   }))).flat();
   const index = indexHistory(cards, series, DEFAULT_SETTINGS, now);
-  async function open() {
+
+  it('hides personalization on mobile and shows quiet progress while accumulating on desktop', async () => {
+    const { props, host } = fixture();
     await act(() => {
-      const el = root.querySelector('details')!;
-      el.open = true;
-      el.dispatchEvent(new Event('toggle'));
+      render(<TrainingPanel {...props} index={index} host={{ ...host, train: undefined }} />, root);
     });
-  }
-  it('keeps training local until an improved candidate is explicitly accepted and offers rollback', async () => {
+    expect(root.textContent).toBe('');
+
+    const sparse = indexHistory(cards.slice(0, 20), series.filter(e => cards.slice(0, 20).some(c => c.id === e.cardId)),
+      DEFAULT_SETTINGS, now);
+    await act(() => {
+      render(<TrainingPanel {...props} index={sparse} host={{ ...host, train: vi.fn() }} />, root);
+    });
+    expect(root.textContent).toContain('120 / 600 次跨日复习');
+    expect(root.textContent).not.toContain('跳过');
+    expect(button('开始分析')).toBeUndefined();
+
+    // Even with >= 600 cross-day reviews, if they all fall on a single study day so no split exists, avoid showing 600 / 600.
+    const sameDayCards = Array.from({ length: 620 }, (_, i) => card('same' + i, {
+      fsrs: review({ lastReview: now.toISOString(), reps: 2 }),
+    }));
+    const sameDayLogs = sameDayCards.flatMap(c => [
+      { cardId: c.id, ts: new Date(now.getTime() - 86400000).toISOString(), state: 'new' as const, elapsedDays: 0, scheduledDays: 1, rating: 3 as const },
+      { cardId: c.id, ts: now.toISOString(), state: 'review' as const, elapsedDays: 1, scheduledDays: 4, rating: 3 as const },
+    ]);
+    const concentrated = indexHistory(sameDayCards, sameDayLogs, DEFAULT_SETTINGS, now);
+    await act(() => {
+      render(<TrainingPanel {...props} index={concentrated} host={{ ...host, train: vi.fn() }} />, root);
+    });
+    expect(root.textContent).toContain('已积累 620 次跨日复习');
+    expect(root.textContent).toContain('不同学习日');
+    expect(root.textContent).not.toContain('600 / 600');
+  });
+
+  it('keeps training local until an improved candidate is explicitly accepted, hides technical metrics behind a toggle, and offers rollback', async () => {
     const { props, host, updateSettings } = fixture();
     const weights = Array.from({ length: 21 }, () => .5);
     const train = vi.fn(async () => ({ baseline: .51, candidate: .52, weights }));
-    const mount = (customWeights: number[] | null) => act(() => {
-      render(<TrainingPanel {...props} settings={{ ...props.settings, customWeights }} index={index}
-        host={{ ...host, train }} incomplete={false} />, root);
+    const mount = (customWeights: number[] | null, previousWeights: number[] | null = null) => act(() => {
+      render(<TrainingPanel {...props} settings={{ ...props.settings, customWeights, previousWeights }} index={index}
+        host={{ ...host, train }} />, root);
     });
     await mount(null);
-    await open();
-    await act(async () => { button('在本机训练').click(); });
-    expect(root.textContent).toContain('保留当前参数');
-    expect(button('确认应用')).toBeUndefined();
-    train.mockResolvedValueOnce({ baseline: .51, candidate: .43, weights });
-    await act(async () => { button('在本机训练').click(); });
+    await act(async () => { button('开始分析').click(); });
+    expect(root.textContent).toContain('当前参数已足够贴合你的复习节奏');
+    expect(button('应用新参数')).toBeUndefined();
+    expect(root.textContent).not.toContain('对数损失');
+    await act(() => { button('知道了').click(); });
+
+    train.mockResolvedValueOnce({ baseline: .50, candidate: .47, weights });
+    await act(async () => { button('开始分析').click(); });
     expect(updateSettings).not.toHaveBeenCalled();
-    await act(async () => { button('确认应用').click(); });
+    expect(root.textContent).toContain('新参数更贴合你的记忆节奏');
+    expect(root.textContent).toContain('预测误差降低 6.0%');
+    expect(root.textContent).not.toContain('21 项候选权重');
+    await act(() => { button('查看技术细节').click(); });
+    expect(root.textContent).toContain('对数损失：当前 0.50000 → 候选 0.47000');
+    expect(root.textContent).toContain('21 项候选权重');
+    await act(async () => { button('应用新参数').click(); });
     expect(updateSettings).toHaveBeenCalledWith({ customWeights: weights, previousWeights: null });
-    await mount(weights);
-    await act(async () => { button('恢复默认参数').click(); });
+
+    await mount(weights, null);
+    expect(root.textContent).toContain('已启用');
+    await act(async () => { button('恢复默认').click(); });
     expect(updateSettings).toHaveBeenLastCalledWith({ customWeights: null, previousWeights: weights });
+
+    await mount(null, weights);
+    await act(async () => { button('恢复上次参数').click(); });
+    expect(updateSettings).toHaveBeenLastCalledWith({ customWeights: weights, previousWeights: null });
   });
 
-  it('does not train against unread shards and aborts a running worker on navigation', async () => {
+  it('aborts a running training worker on navigation', async () => {
     const { props, host } = fixture();
     const train = vi.fn((_request: unknown, _signal: AbortSignal) => new Promise<never>(() => {}));
-    const mount = (incomplete: boolean) => act(() => {
-      render(<TrainingPanel {...props} host={{ ...host, train }} index={index} incomplete={incomplete} />, root);
+    await act(() => {
+      render(<TrainingPanel {...props} host={{ ...host, train }} index={index} />, root);
     });
-    await mount(true);
-    await open();
-    expect(button('在本机训练').disabled).toBe(true);
-    await mount(false);
-    await act(() => button('在本机训练').click());
+    await act(() => button('开始分析').click());
     expect(train).toHaveBeenCalledOnce();
     const signal = train.mock.calls[0]![1];
     await act(() => render(null, root));

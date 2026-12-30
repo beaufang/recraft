@@ -2,7 +2,7 @@ import type { CardSpecMode } from '../obsidian/ai-spec';
 import type { ExpectedCardStatus } from '../obsidian/frontmatter';
 import type { App, WorkspaceLeaf } from 'obsidian';
 import type {
-  AdHocScope, FitRequest, FitResult, ReviewHistory, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
+  AdHocScope, FitRequest, FitResult, CardRecord, CardStatus, ContextLink, FsrsCardState, IdConflict, RecraftSettings,
   ReschedulePlan, ReviewGrade, ReviewOutcome, ScopeRule, SessionBudget, TopicCardSeed, UnregisteredCard,
 } from '../core';
 
@@ -57,7 +57,6 @@ export interface UndoReviewInput {
 }
 
 export interface RecraftViewHost {
-  readHistory(): Promise<ReviewHistory>;
   train?: (request: FitRequest, signal: AbortSignal) => Promise<FitResult>;
   getSettings(): RecraftSettings;
   updateSettings(patch: Partial<RecraftSettings>): Promise<boolean>;

@@ -1,6 +1,6 @@
 import { TFile, type App, type Command, type PluginManifest, type WorkspaceLeaf } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
-import { planSmoothReschedule } from '../src/core';
+import { parseCardLog, planSmoothReschedule } from '../src/core';
 import { sessionPool } from '../src/ui/session';
 import { scope } from './core-fixtures';
 import RecraftPlugin from '../src/main';
@@ -143,7 +143,7 @@ describe('plugin host', () => {
   });
 
   it('writes and removes only sr_priority, guarding against stale clicks and replaced notes', async () => {
-    const { host, diskFm, append } = await setup({ initial: { sr_retention: 0.94, project: 'Project' } });
+    const { host, diskFm } = await setup({ initial: { sr_retention: 0.94, project: 'Project' } });
     const original = { ...diskFm };
     const card = host.getCards()[0]!;
     await host.toggleCardPriority(card);
@@ -156,35 +156,42 @@ describe('plugin host', () => {
     diskFm.sr_id = 'replacement';
     await host.toggleCardPriority(card);
     expect(diskFm).not.toHaveProperty('sr_priority');
-    expect(append).not.toHaveBeenCalled();
   });
 
-  it('indexes and reads without a write, then records exactly one rating and logs it on this device', async () => {
-    const { host, processFrontMatter, append, input } = await setup();
+  it('indexes and reads without a write, then atomically records rating and sr_log, and reverts both on undo', async () => {
+    const { host, processFrontMatter, diskFm, input } = await setup();
     expect(host.getCards()).toHaveLength(1);
     expect(await host.readCardMarkdown(input.cardPath)).toBe('# Test');
     expect(processFrontMatter).not.toHaveBeenCalled();
-    expect(append).not.toHaveBeenCalled();
     const outcome = await host.submitReview(input);
     expect(outcome?.nextState.reps).toBe(1);
     expect(host.getCards()[0]?.fsrs).toEqual(outcome?.nextState);
+    expect(typeof diskFm.sr_log).toBe('string');
+    expect(host.getCards()[0]?.rawLog).toBe(diskFm.sr_log);
+    expect(parseCardLog(diskFm.sr_log, 'card-1')).toEqual([{
+      ts: outcome!.nextState.lastReview, cardId: 'card-1', rating: 3, state: 'new',
+      elapsedDays: outcome!.elapsedDays, scheduledDays: outcome!.scheduledDays, durationMs: 500,
+    }]);
     expect(await host.submitReview(input)).toBeNull();
     expect(processFrontMatter).toHaveBeenCalledTimes(2);
-    // The review belongs to the identity; the path is only there for a person reading the log.
-    expect(append).toHaveBeenCalledExactlyOnceWith('.config/plugins/recraft/logs/device-1.jsonl',
-      expect.stringMatching(/^\{"ts":"[^"]+","cardId":"card-1","cardPath":"Cards\/Test\.md","rating":3,/));
+    expect(await host.undoReview!({
+      cardPath: input.cardPath, cardId: 'card-1', previous: null, expected: outcome!.nextState,
+    })).toBe(true);
+    expect(diskFm).not.toHaveProperty('sr_log');
+    expect(diskFm).not.toHaveProperty('sr_reps');
+    expect(host.getCards()[0]?.rawLog).toBeUndefined();
   });
 
   it('never attributes a rating to an identity replaced before the atomic write', async () => {
-    const { host, diskFm, append, input } = await setup({ separateCache: true });
+    const { host, diskFm, input } = await setup({ separateCache: true });
     diskFm.sr_id = 'different-card';
     expect(await host.submitReview(input)).toBeNull();
     expect(diskFm.sr_reps).toBeUndefined();
-    expect(append).not.toHaveBeenCalled();
+    expect(diskFm.sr_log).toBeUndefined();
   });
 
   it('allows immediate follow-up rating when MetadataCache lags behind disk processFrontMatter', async () => {
-    const { host, append, input, cacheFm, diskFm } = await setup({ separateCache: true });
+    const { host, input, cacheFm, diskFm } = await setup({ separateCache: true });
     const first = await host.submitReview({ ...input, grade: 1 });
     expect(first?.nextState.state).toBe('learning');
     // Simulate lagged MetadataCache still holding pre-review frontmatter.
@@ -195,16 +202,17 @@ describe('plugin host', () => {
     });
     expect(second?.nextState.reps).toBe(2);
     expect(diskFm.sr_reps).toBe(2);
-    expect(append).toHaveBeenCalledTimes(2);
+    expect(parseCardLog(diskFm.sr_log, 'card-1')).toHaveLength(2);
+    expect(host.getCards()[0]?.rawLog).toBe(diskFm.sr_log);
   });
 
   it('rejects a stale rating once on-disk frontmatter changes externally even if cache lags', async () => {
-    const { host, append, input, diskFm } = await setup({ separateCache: true });
+    const { host, input, diskFm } = await setup({ separateCache: true });
     diskFm.sr_status = 'paused';
     expect(await host.submitReview(input)).toBeNull();
     expect(diskFm.sr_status).toBe('paused');
     expect(diskFm.sr_reps).toBeUndefined();
-    expect(append).not.toHaveBeenCalled();
+    expect(diskFm.sr_log).toBeUndefined();
   });
 
   it('graduates after Good in a new session using only the persisted learning step', async () => {
@@ -489,8 +497,8 @@ describe('plugin host', () => {
   it('groups cards that share an identity and turns the copy into a card of its own', async () => {
     const files = [{ path: 'Cards/Original.md', basename: 'Original' }, { path: 'Cards/Copy.md', basename: 'Copy' }];
     const frontmatter = new Map<string, Record<string, unknown>>([
-      [files[0]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-01' }],
-      [files[1]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-02' }],
+      [files[0]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-01', sr_log: '1735560658123,3,n,0,1' }],
+      [files[1]!.path, { sr_id: 'twin', sr_status: 'active', created: '2026-01-02', sr_log: '1735560658123,3,n,0,1' }],
     ]);
     const processFrontMatter = vi.fn(async (target: unknown, update: (fm: Record<string, unknown>) => void) =>
       update(frontmatter.get((target as { path: string }).path)!));
@@ -513,6 +521,8 @@ describe('plugin host', () => {
     expect(await host.renewCardId('Cards/Copy.md')).toBe(true);
     expect(await host.renewCardId('Gone.md')).toBe(false);
     expect(frontmatter.get('Cards/Original.md')!.sr_id).toBe('twin');
+    expect(frontmatter.get('Cards/Original.md')!.sr_log).toBe('1735560658123,3,n,0,1');
+    expect(frontmatter.get('Cards/Copy.md')!.sr_log).toBeUndefined();
     expect(notice).toHaveBeenCalledWith('已为「Copy」生成新的 ID，它现在是一张独立的卡片。');
     // Moving a note carries its identity along.
     const renewed = frontmatter.get('Cards/Copy.md')!.sr_id;
@@ -689,5 +699,58 @@ describe('plugin host', () => {
     expect(applied).toEqual({ added: 1, moved: 1, skipped: 0, failed: 0 });
     expect(fm2.tags).toEqual(['systems']);
     expect(renameFile).toHaveBeenCalledWith(f2, 'Cards/Arch/Test.md');
+  });
+
+  it('toggles the hide-sr_log body class across main and popout windows and cleans up on unload', async () => {
+    const makeDoc = () => {
+      const classes = new Set<string>();
+      return {
+        classes,
+        body: {
+          classList: {
+            toggle(name: string, force?: boolean) {
+              if (force) classes.add(name);
+              else classes.delete(name);
+              return classes.has(name);
+            },
+          },
+        },
+      };
+    };
+    const mainDoc = makeDoc();
+    const popoutDoc = makeDoc();
+    const wsListeners = new Map<string, (...args: unknown[]) => void>();
+    const leaves = [{ view: { containerEl: { ownerDocument: popoutDoc } } }];
+    const app = {
+      vault: { configDir: '.config', on: vi.fn(), getMarkdownFiles: () => [], getFileByPath: () => null },
+      workspace: {
+        containerEl: { ownerDocument: mainDoc },
+        on: (name: string, fn: (...args: unknown[]) => void) => wsListeners.set(name, fn),
+        onLayoutReady: (ready: () => void) => ready(),
+        getLeavesOfType: () => [],
+        getActiveViewOfType: () => null,
+        iterateAllLeaves: (fn: (leaf: unknown) => void) => leaves.forEach(fn),
+      },
+      metadataCache: { on: vi.fn(), getFirstLinkpathDest: () => null, getFileCache: () => null },
+      fileManager: { processFrontMatter: vi.fn() },
+    } as unknown as App;
+    const plugin = new RecraftPlugin(app, { id: 'recraft' } as PluginManifest);
+    await plugin.onload();
+    expect(mainDoc.classes.has('recraft-hide-log-property')).toBe(true);
+    expect(popoutDoc.classes.has('recraft-hide-log-property')).toBe(true);
+
+    const latePopout = makeDoc();
+    wsListeners.get('window-open')?.({}, { document: latePopout });
+    expect(latePopout.classes.has('recraft-hide-log-property')).toBe(true);
+
+    await plugin.updateSettings({ hideLogProperty: false });
+    expect(mainDoc.classes.has('recraft-hide-log-property')).toBe(false);
+    expect(popoutDoc.classes.has('recraft-hide-log-property')).toBe(false);
+
+    await plugin.updateSettings({ hideLogProperty: true });
+    expect(mainDoc.classes.has('recraft-hide-log-property')).toBe(true);
+    plugin.onunload();
+    expect(mainDoc.classes.has('recraft-hide-log-property')).toBe(false);
+    expect(popoutDoc.classes.has('recraft-hide-log-property')).toBe(false);
   });
 });

@@ -36,6 +36,8 @@ export interface CardRecord {
   readonly status: CardStatus;
   readonly fsrs: FsrsCardState | null;
   readonly fsrsError?: string;
+  /** Raw compact `sr_log` frontmatter string, parsed lazily when opening Insights. */
+  readonly rawLog?: string;
   readonly note?: string;
   readonly priority?: 'high';
   readonly retentionOverride?: number;
@@ -187,9 +189,8 @@ export interface ContextLink {
 
 export interface ReviewLogEntry {
   readonly ts: string;
-  /** `sr_id` at review time. A review belongs to this, not to the path; the path only helps a person read the log. */
+  /** `sr_id` of the card owning this review record. */
   readonly cardId: string;
-  readonly cardPath: string;
   readonly rating: ReviewGrade;
   readonly state: FsrsLearningState;
   readonly elapsedDays: number;
@@ -197,11 +198,14 @@ export interface ReviewLogEntry {
   readonly durationMs?: number;
 }
 
+export type CardLogEntry = Omit<ReviewLogEntry, 'cardId'>;
+
 export const SWIPE_ACTIONS = ['off', 'reveal', 'expand', 'hint', 'skip', 'rewrite'] as const;
 export type SwipeAction = typeof SWIPE_ACTIONS[number];
 
 export interface RecraftSettings {
   readonly openOnStartup: boolean;
+  readonly hideLogProperty: boolean;
   readonly swipeLeft: SwipeAction;
   readonly swipeRight: SwipeAction;
   readonly browseSwipe: 'normal' | 'reverse' | 'off';
@@ -243,6 +247,7 @@ export const DEFAULT_HEADING_ALIASES: HeadingAliases = {
 
 export const DEFAULT_SETTINGS: RecraftSettings = {
   openOnStartup: false,
+  hideLogProperty: true,
   excludedFolders: ['Private', 'Templates'],
   defaultCardFolder: 'Cards',
   cardTemplate: 'simple',

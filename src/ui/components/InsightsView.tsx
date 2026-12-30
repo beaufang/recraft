@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import {
-  dayDate, indexHistory, insights, MIN_RECALL_SAMPLE, type CardRecord, type HistoryRow,
-  type InsightReport, type Period, type ReviewHistory,
+  collectCardReviewLogs, dayDate, indexHistory, insights, MIN_RECALL_SAMPLE, type CardRecord, type HistoryRow,
+  type InsightReport, type Period,
 } from '../../core';
 import type { WorkspaceProps } from '../host';
 import { CardAnswer } from './CardGallery';
@@ -239,8 +239,6 @@ function Calendar({ report, workspace, day, choose, view }: ReportProps & {
 
 export function InsightsView(workspace: WorkspaceProps) {
   const { cards, host, settings } = workspace;
-  const [load, reload] = useState(0);
-  const [source, setSource] = useState<{ history: ReviewHistory; now: Date } | null>();
   const [period, setPeriod] = useState<Period>(30);
   const [page, setPage] = useState<Page>('趋势');
   const [topic, setTopic] = useState('');
@@ -248,34 +246,22 @@ export function InsightsView(workspace: WorkspaceProps) {
   const [day, setDay] = useState(0);
   const [detail, setDetail] = useState<number>();
   const [fullHistory, setFullHistory] = useState(false);
-  const exclusions = JSON.stringify(settings.excludedFolders);
-  useEffect(() => {
-    let live = true;
-    setSource(undefined);
-    void host.readHistory().then(history => {
-      if (live) setSource({ history, now: new Date() });
-    }, () => { if (live) setSource(null); });
-    return () => { live = false; };
-  }, [load, host, exclusions]);
-  const index = useMemo(() => source && indexHistory(cards, source.history.entries, settings, source.now),
-    [cards, source, settings]);
-  const selected = index?.topics.has(topic) ? topic : '';
-  const all = useMemo(() => index && insights(index, period, ''), [index, period]);
-  const compare = index?.topics.has(chosen) ? chosen : selected || all?.comparison[0]?.key || '';
+  const index = useMemo(
+    () => indexHistory(cards, collectCardReviewLogs(cards), settings, new Date()),
+    [cards, settings],
+  );
+  const selected = index.topics.has(topic) ? topic : '';
+  const all = useMemo(() => insights(index, period, ''), [index, period]);
+  const compare = index.topics.has(chosen) ? chosen : selected || all.comparison[0]?.key || '';
   const key = page === '主题' ? compare : selected;
-  const report = useMemo(() => index && key ? insights(index, period, key) : all, [all, index, period, key]);
+  const report = useMemo(() => key ? insights(index, period, key) : all, [all, index, period, key]);
   function navigate(next: Page) {
     setDetail(undefined);
     setFullHistory(false);
     setPage(next);
     if (next === '主题') setChosen(selected);
   }
-  const refresh = () => reload(v => v + 1);
-  if (!source || !report || !index) return <div role="status" class="rc-quiet">{source === null
-    ? <>暂时无法读取复习记录。<button onClick={refresh}>重试</button></> : '正在整理复习记录…'}</div>;
-  const { history } = source;
   const showAll = page === '历史' && fullHistory && detail === undefined;
-  const warnings = history.failed + history.legacy + history.invalid + history.conflicts + index.unmatched + index.future;
   const fromDay = detail === undefined ? undefined : report.dates.find(d => d.day === detail);
   return <section class="rc-insights recraft-column">
     <div class="recraft-row recraft-between rc-insights-bar">
@@ -296,7 +282,6 @@ export function InsightsView(workspace: WorkspaceProps) {
             setFullHistory(true); setDetail(undefined);
           }}>全部</button>}
         </div>
-        <button aria-label="刷新复习记录" title="刷新复习记录" onClick={refresh}><Icon name="refresh-cw" /></button>
       </div>
     </div>
     {settings.vacationMode && <p class="recraft-note">假期中，未来排期已暂停。历史记录仍可查看。</p>}
@@ -311,6 +296,7 @@ export function InsightsView(workspace: WorkspaceProps) {
           <Week report={report} choose={i => { setDay(i); navigate('日历'); }} />
         </section>
       </div>
+      <TrainingPanel index={index} host={host} settings={settings} />
     </>}
     {page === '主题' && <Topics report={report} workspace={workspace} selected={compare} select={setChosen}
       focus={() => { setTopic(compare); navigate('趋势'); }} />}
@@ -323,14 +309,5 @@ export function InsightsView(workspace: WorkspaceProps) {
       <History rows={showAll ? index.rows.filter(r => !selected || index.topics.get(selected)?.ids.has(r.card.id))
         : fromDay?.rows ?? report.current} workspace={workspace} />
     </>}
-    <details class="rc-detail">
-      <summary>统计口径与数据质量 <span>{warnings ? '有记录未计入' : history.files + ' 个日志文件'}</span></summary>
-      <p>本地 {settings.dayRolloverHour} 点换日。仅统计当前能按唯一身份匹配的卡片，按当前主题归类。保持率只看长期复习，除「忘了」外均计为成功，与前一等长时段比较。</p>
-      <p>用时排除无计时和超过 10 分钟的评分。满 20 条有效计时后，按平均用时估算未来负担。</p>
-      {history.legacy > 0 && <p>旧版记录没有卡片 ID，无法确认与当前同名笔记的关系，已保留原文件并跳过统计。</p>}
-      <p>合计 {index.rows.length} 条有效评分 · 重复 {history.duplicates} · 旧版无身份 {history.legacy} · 格式错误 {history.invalid} · 冲突 {history.conflicts}
-        {' '}· 无法匹配 {index.unmatched} · 未来时间 {index.future} · 未读文件 {history.failed}</p>
-    </details>
-    <TrainingPanel key={load} index={index} host={host} settings={settings} incomplete={history.failed > 0} />
   </section>;
 }

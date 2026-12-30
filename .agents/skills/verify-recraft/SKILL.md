@@ -57,7 +57,7 @@ node .agents/skills/verify-recraft/scripts/verify.mjs run rewrite
 
 - `session.json` 保存路径、端口、进程、功能及三个构建文件的 SHA-256。`actions.jsonl` 按时间记录动作、断言、截图、文件变化、失败和清理。
 - `00-ready` 开始的同名 PNG 与 JSON 记录实际窗口、可见文字、控件和激活视图。查看操作前后的图，检查截断、遮挡和焦点。失败时尽量保留 `failure` 快照和 `failed-disk.json`。
-- `seeded.json`、`before.json`、`after.json` 比较 Markdown、插件 JSONL 和已有或新增的插件设置。启动、浏览、洞察不得修改这些文件。写入操作必须同时核对文件白名单和对应字段，见各条目。不会据此证明没有网络请求或 Obsidian 没有写自己的工作区配置。
+- `seeded.json`、`before.json`、`after.json` 比较 Markdown 和已有或新增的插件设置。启动、浏览、洞察不得修改这些文件。写入操作必须同时核对文件白名单和对应字段，见各条目。不会据此证明没有网络请求或 Obsidian 没有写自己的工作区配置。
 - 只有退出码为 0，`cleanup` 后出现 `pass`，且操作与结果和文件副作用一致，才报告通过。未跑的入口单列。
 
 ## Cleanup

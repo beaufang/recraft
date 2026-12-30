@@ -1,7 +1,7 @@
 {
   "id": "recraft",
   "name": "Recraft",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minAppVersion": "1.8.0",
   "description": "Review and evolve living Q&A knowledge notes with FSRS-6 spaced repetition across desktop and mobile.",
   "author": "beaufang",

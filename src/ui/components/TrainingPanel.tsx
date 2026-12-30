@@ -3,16 +3,24 @@ import {
   fitRequest, MIN_TRAIN, MIN_VALIDATE, prepareTraining, type FitResult, type HistoryIndex,
 } from '../../core';
 import type { WorkspaceProps } from '../host';
+import { Icon } from './Icon';
 
-export function TrainingPanel({ index, host, settings, incomplete }: Pick<WorkspaceProps, 'host' | 'settings'> & {
-  index: HistoryIndex; incomplete: boolean;
+const TARGET_SAMPLES = MIN_TRAIN + MIN_VALIDATE;
+
+function improvementLabel(result: FitResult): string {
+  const gain = result.baseline > 0 ? ((result.baseline - result.candidate) / result.baseline) * 100 : 0;
+  return gain >= 0.1 ? `验证集预测误差降低 ${gain.toFixed(1)}%` : '验证集预测误差略有降低';
+}
+
+export function TrainingPanel({ index, host, settings }: Pick<WorkspaceProps, 'host' | 'settings'> & {
+  index: HistoryIndex;
 }) {
-  const [opened, setOpened] = useState(false);
-  const data = useMemo(() => opened && host.train ? prepareTraining(index.rows) : null, [opened, host, index]);
+  const data = useMemo(() => host.train ? prepareTraining(index.rows) : null, [host, index]);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [result, setResult] = useState<FitResult>();
+  const [showTech, setShowTech] = useState(false);
   const job = useRef<AbortController | null>(null);
   const model = settings.customWeights;
   const signature = JSON.stringify([settings.enableShortTerm, settings.relearningSteps.length,
@@ -20,57 +28,112 @@ export function TrainingPanel({ index, host, settings, incomplete }: Pick<Worksp
   useEffect(() => {
     job.current?.abort();
     setResult(undefined);
+    setShowTech(false);
   }, [signature]);
   useEffect(() => () => job.current?.abort(), []);
+
+  if (!host.train || !data) return null;
+
+  const total = data.training + data.validation;
+  const better = data.ready && result !== undefined && result.candidate < result.baseline;
+
   async function train() {
-    if (!host.train || !data?.ready || incomplete || busy) return;
+    if (!host.train || !data?.ready || busy) return;
     const controller = new AbortController();
     job.current = controller;
     setBusy(true);
     setResult(undefined);
+    setShowTech(false);
     setMessage('');
     try {
-      const result = await host.train(fitRequest(data, settings), controller.signal);
-      if (!controller.signal.aborted) setResult(result);
+      const next = await host.train(fitRequest(data, settings), controller.signal);
+      if (!controller.signal.aborted) setResult(next);
     } catch {
-      setMessage(controller.signal.aborted ? '训练已取消。' : '本地训练未完成，请检查历史记录或稍后重试。');
+      setMessage(controller.signal.aborted ? '已取消分析。' : '本次分析未完成，请稍后重试。');
     } finally {
       setBusy(false);
     }
   }
+
   async function apply(weights: readonly number[] | null) {
     if (saving || busy) return;
-    if (weights && weights !== settings.previousWeights && (!data?.ready || incomplete ||
+    if (weights && weights !== settings.previousWeights && (!data?.ready ||
       !result || result.candidate >= result.baseline || result.weights !== weights)) return;
     setSaving(true);
     const ok = await host.updateSettings({ customWeights: weights, previousWeights: model });
     setSaving(false);
     if (ok) {
       setResult(undefined);
-      setMessage(weights ? '已应用，下一次评分起生效。' : '已恢复默认参数。');
+      setShowTech(false);
+      setMessage(weights ? '已应用新参数，下一次评分起生效。' : '已恢复默认参数。');
     } else setMessage('未能保存，当前参数未变。');
   }
-  const better = data?.ready && !incomplete && result && result.candidate < result.baseline;
-  return <details class="rc-detail" onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary>FSRS-6 个性化 <span>{model ? '已启用' : '默认参数'}</span></summary>
-    {host.train ? <>
-      <p>使用全库历史在本机训练。较新的学习日留作验证，预测误差降低后才可应用。仅影响后续评分，不改写现有到期日。</p>
-      {data && <p>训练 {data.training} 次（至少 {MIN_TRAIN}） · 验证 {data.validation} 次（至少 {MIN_VALIDATE}） · 跳过 {data.skipped} 张历史不完整或过长的卡片</p>}
-      {incomplete ? <p>部分日志无法读取，请同步后刷新再训练。</p>
-        : !data?.ready && <p>仅计算跨学习日的复习，样本不足时继续使用当前参数。</p>}
-      {result && <section class="recraft-note">
-        <strong>{better ? '验证集预测误差降低' : '保留当前参数'}</strong>
-        <p>对数损失 · 当前 {result.baseline.toFixed(5)} · 候选 {result.candidate.toFixed(5)}</p>
-        <details><summary>查看 21 个候选权重</summary>{result.weights.map(w => w.toFixed(5)).join(' · ')}</details>
-        {better && <button class="mod-cta" disabled={saving} onClick={() => void apply(result.weights)}>确认应用到后续复习</button>}
-      </section>}
-      <div class="recraft-row">
-        {busy ? <button class="recraft-outline" onClick={() => job.current?.abort()}>训练中 · 取消</button>
-          : <button disabled={!data?.ready || incomplete || saving} class="recraft-outline" onClick={() => void train()}>在本机训练</button>}
-        {settings.previousWeights && <button disabled={busy || saving} onClick={() => void apply(settings.previousWeights)}>恢复上次参数</button>}
-        {model && <button disabled={busy || saving} onClick={() => void apply(null)}>恢复默认参数</button>}
+
+  if (!data.ready && !model && !settings.previousWeights) {
+    const needMoreDays = total >= TARGET_SAMPLES;
+    return <section class="rc-model is-quiet">
+      <div class="recraft-row recraft-between rc-model-head">
+        <span class="rc-model-title"><Icon name="sliders-horizontal" /><strong>个性化复习节奏</strong></span>
+        <span class="rc-model-meta">
+          {needMoreDays ? `已积累 ${total} 次跨日复习` : `${total} / ${TARGET_SAMPLES} 次跨日复习`}
+        </span>
       </div>
-      <span role="status">{message}</span>
-    </> : <p>请在桌面端训练。同步插件设置后，手机会使用相同的权重。</p>}
-  </details>;
+      {!needMoreDays && <progress class="rc-model-bar" max={TARGET_SAMPLES} value={total} />}
+      <p>{needMoreDays
+        ? '记录集中在少数学习日，积累更多不同学习日的复习后即可开始分析。'
+        : '积累足够复习记录后，可根据你的真实回忆曲线微调后续排期。'}</p>
+    </section>;
+  }
+
+  const badge = model ? { text: '已启用', cls: 'recraft-pill' }
+    : data.ready ? { text: '可优化', cls: 'recraft-pill' }
+    : { text: '默认参数', cls: 'recraft-pill is-neutral' };
+
+  const summary = busy
+    ? '正在根据你的历史回忆记录分析更合适的间隔参数…'
+    : model
+      ? '正在使用根据你回忆曲线微调的 FSRS-6 参数，仅影响后续排期。'
+      : data.ready
+        ? `已积累 ${total} 次跨日复习，可根据你的回忆表现优化后续排期，随时可恢复默认。`
+        : '当前使用默认 FSRS-6 参数，可随时恢复上次优化结果。';
+
+  return <section class="rc-panel rc-model">
+    <div class="recraft-row recraft-between rc-model-head">
+      <div class="recraft-row">
+        <span class="rc-model-title"><Icon name="sliders-horizontal" /><h2>个性化复习节奏</h2></span>
+        <span class={badge.cls}>{badge.text}</span>
+      </div>
+      <div class="recraft-row rc-model-actions">
+        {busy
+          ? <button class="recraft-outline" onClick={() => job.current?.abort()}>取消分析</button>
+          : data.ready && !result && <button class="recraft-outline" disabled={saving} onClick={() => void train()}>
+            {model ? '重新分析' : '开始分析'}
+          </button>}
+        {!busy && model && <button disabled={saving} onClick={() => void apply(null)}>恢复默认</button>}
+        {!busy && !model && settings.previousWeights && <button class="recraft-outline" disabled={saving}
+          onClick={() => void apply(settings.previousWeights)}>恢复上次参数</button>}
+      </div>
+    </div>
+    {!result && <p>{summary}</p>}
+    {result && <div class="rc-model-result">
+      <strong>{better ? '新参数更贴合你的记忆节奏' : '当前参数已足够贴合你的复习节奏'}</strong>
+      <p>{better
+        ? `${improvementLabel(result)}，基于近期学习日验证。仅影响后续评分，随时可恢复默认。`
+        : '本次分析未发现明显更优的参数组合，继续沿用当前配置即可。'}</p>
+      <div class="recraft-row rc-model-actions">
+        {better && <button class="mod-cta" disabled={saving} onClick={() => void apply(result.weights)}>应用新参数</button>}
+        <button class="recraft-outline" disabled={saving} onClick={() => { setResult(undefined); setShowTech(false); }}>
+          {better ? '暂不应用' : '知道了'}
+        </button>
+      </div>
+      <button class="rc-model-tech-toggle" aria-expanded={showTech} onClick={() => setShowTech(!showTech)}>
+        {showTech ? '收起技术细节' : '查看技术细节'}<Icon name={showTech ? 'chevron-up' : 'chevron-down'} />
+      </button>
+      {showTech && <div class="rc-model-tech">
+        <span>对数损失：当前 {result.baseline.toFixed(5)} → 候选 {result.candidate.toFixed(5)}</span>
+        <span class="rc-model-weights">21 项候选权重：{result.weights.map(w => w.toFixed(5)).join(' · ')}</span>
+      </div>}
+    </div>}
+    {message && <p class="rc-model-status" role="status">{message}</p>}
+  </section>;
 }

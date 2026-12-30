@@ -1,3 +1,7 @@
+body.recraft-hide-log-property .metadata-property[data-property-key="sr_log"] {
+  display: none;
+}
+
 .workspace-leaf-content[data-type="recraft-workspace-view"] .view-content {
   padding: 0;
   overflow: hidden;

@@ -13,7 +13,7 @@ Recraft 不内置模型。你可以把制卡说明复制给外部 AI，也可以
 
 1. YAML Frontmatter 中包含 **`sr_id`**：这张卡的身份。每张卡生成一个全新的随机 UUID（可用 `uuidgen` 或 `crypto.randomUUID()`），任何两张卡都不能相同，不要递增编号，也不要照抄示例。移动或重命名文件时它保持不变，复习记录按它归属。
 2. YAML Frontmatter 中包含 **`sr_status: draft`**（推荐：批量生成先入审阅队列）或 **`sr_status: active`**（直接入池）。
-3. **严禁伪造任何 FSRS 算法字段**（不要写 `sr_due`、`sr_state`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`、`sr_learning_step`）；插件会在首次真实复习时自动初始化。
+3. **严禁伪造任何 FSRS 算法与历史字段**（不要写 `sr_due`、`sr_state`、`sr_stability`、`sr_difficulty`、`sr_reps`、`sr_lapses`、`sr_last_review`、`sr_learning_step`、`sr_log`）；插件会在首次真实复习时自动初始化。
 
 只有用户明确指定的重点卡才加上 `sr_priority: high`。普通卡省略此字段，修订时保留原标记。
 

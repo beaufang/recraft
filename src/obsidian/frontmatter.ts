@@ -1,5 +1,6 @@
 import type { App, TFile } from 'obsidian';
 import {
+  appendCardLog,
   CARD_STATUSES,
   FSRS_LEARNING_STATES,
   generateCardId,
@@ -9,6 +10,7 @@ import {
   MIN_FSRS_STABILITY,
   normalizeCardId,
   projectKey,
+  removeLastMatchingCardLog,
   tagName,
   type CardStatus,
   type FsrsCardState,
@@ -36,6 +38,7 @@ export const SR_KEYS = {
   lapses: 'sr_lapses',
   lastReview: 'sr_last_review',
   learningStep: 'sr_learning_step',
+  log: 'sr_log',
   note: 'sr_note',
   priority: 'sr_priority',
   retention: 'sr_retention',
@@ -48,6 +51,7 @@ export interface ParsedFrontmatterCard {
   readonly status: CardStatus;
   readonly fsrs: FsrsCardState | null;
   readonly fsrsError?: string;
+  readonly rawLog?: string;
   readonly note?: string;
   readonly priority?: 'high';
   readonly retentionOverride?: number;
@@ -119,6 +123,7 @@ export function readCardFrontmatter(
         ...(shortTerm && step != null ? { learningStep: step } : {}) }
       : null;
 
+  const rawLog = frontmatter[SR_KEYS.log];
   const rawNote = frontmatter[SR_KEYS.note];
   const rawRetention = asFiniteNumber(frontmatter[SR_KEYS.retention]);
   const rawQuestion = frontmatter[SR_KEYS.question];
@@ -128,6 +133,7 @@ export function readCardFrontmatter(
     status: rawStatus,
     fsrs,
     fsrsError: hasSchedule && !fsrs ? 'Invalid FSRS scheduling metadata' : undefined,
+    rawLog: typeof rawLog === 'string' && rawLog.trim().length > 0 ? rawLog : undefined,
     note: typeof rawNote === 'string' && rawNote.trim().length > 0 ? rawNote.trim() : undefined,
     priority: frontmatter[SR_KEYS.priority] === 'high' ? 'high' : undefined,
     retentionOverride:
@@ -156,6 +162,7 @@ export async function writeCardId(app: App, file: TFile, id: string, force = fal
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     if (!force && normalizeCardId(fm[SR_KEYS.id])) return;
     fm[SR_KEYS.id] = id;
+    if (force) delete fm[SR_KEYS.log];
     written = true;
   });
   return written;
@@ -206,15 +213,22 @@ export async function restoreCardSchedulingState(
   file: TFile,
   previous: FsrsCardState | null,
   expected: FsrsCardState,
-): Promise<void> {
+): Promise<string | undefined> {
+  let rawLog: string | undefined;
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     checkSchedule(readCardFrontmatter(fm), expected);
     if (previous) {
       setSchedule(fm, previous);
+      rawLog = removeLastMatchingCardLog(fm[SR_KEYS.log], expected.lastReview);
+      if (rawLog) fm[SR_KEYS.log] = rawLog;
+      else delete fm[SR_KEYS.log];
     } else {
       for (const key of schedulingKeys) delete fm[key];
+      delete fm[SR_KEYS.log];
+      rawLog = undefined;
     }
   });
+  return rawLog;
 }
 
 export async function commitCardReview(
@@ -222,15 +236,25 @@ export async function commitCardReview(
   file: TFile,
   expected: FsrsCardState | null,
   compute: (current: ParsedFrontmatterCard) => ReviewOutcome,
-): Promise<{ outcome: ReviewOutcome; current: ParsedFrontmatterCard }> {
-  let result: { outcome: ReviewOutcome; current: ParsedFrontmatterCard } | null = null;
+  durationMs?: number,
+): Promise<{ outcome: ReviewOutcome; current: ParsedFrontmatterCard; rawLog: string }> {
+  let result: { outcome: ReviewOutcome; current: ParsedFrontmatterCard; rawLog: string } | null = null;
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     const current = readCardFrontmatter(fm);
     if (!current) throw new CardConflictError();
     checkSchedule(current, expected);
     const outcome = compute(current);
     setSchedule(fm, outcome.nextState);
-    result = { outcome, current };
+    const rawLog = appendCardLog(fm[SR_KEYS.log], {
+      ts: outcome.nextState.lastReview,
+      rating: outcome.grade,
+      state: current.fsrs?.state ?? 'new',
+      elapsedDays: outcome.elapsedDays,
+      scheduledDays: outcome.scheduledDays,
+      ...(durationMs === undefined ? {} : { durationMs }),
+    }, current.fsrs === null);
+    fm[SR_KEYS.log] = rawLog;
+    result = { outcome, current, rawLog };
   });
   if (!result) {
     throw new CardConflictError();

@@ -31,7 +31,7 @@ export function buildCardSpec(settings: SpecSettings, mode: CardSpecMode = 'prom
     '## Recraft Markdown 格式',
     '一个 .md 文件一张卡。文件从 YAML frontmatter 开始，正文沿用下方二级标题，题面和答案之间保留独占一行的 ---。代码放进围栏代码块。',
     '新卡默认只写 sr_id 和 sr_status 两个 sr_* 属性。仅在我明确指定重点卡时加上 sr_priority: high。用 uuidgen 或 crypto.randomUUID() 为每张卡生成不同的 UUID，替换占位符。无法生成时省略 sr_id，提醒我回到 Recraft 主页补齐 ID。',
-    '新卡一律使用 sr_status: draft。不要写入 sr_due、sr_state、sr_learning_step 等 FSRS 调度字段。',
+    '新卡一律使用 sr_status: draft。不要写入 sr_due、sr_state、sr_learning_step、sr_log 等 FSRS 调度与历史字段。',
     '修订已有卡片时保留原 sr_id、sr_status、复习数据和其他属性，只改需要修订的内容。',
     project
       ? '新卡沿用下方 ' + projectField + ' 属性中的项目，除非我另有指定。'

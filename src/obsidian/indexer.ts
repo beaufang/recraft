@@ -245,6 +245,7 @@ export function buildCardRecordFromFrontmatter(
     status: parsed.status,
     fsrs: parsed.fsrs,
     fsrsError: parsed.fsrsError,
+    rawLog: parsed.rawLog,
     note: parsed.note,
     priority: parsed.priority,
     retentionOverride: parsed.retentionOverride,

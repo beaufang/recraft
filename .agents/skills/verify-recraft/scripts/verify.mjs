@@ -62,10 +62,31 @@ function seed(token) {
       '', '## 要点', '- 区分请求与结果', '', '## 解析', answer, ''].join('\n');
     writeFileSync(join(vault, 'Cards', name + '.md'), text);
   }
+  const today = new Date();
+  if (today.getHours() < 4) today.setDate(today.getDate() - 1);
+  today.setHours(12, 0, 0, 0);
+  const archiveDates = Array.from({ length: 24 }, (_, i) => {
+    const at = new Date(today);
+    at.setDate(at.getDate() - 24 + i);
+    return at;
+  });
+  const archiveLog = archiveDates.map((at, i) =>
+    `${at.getTime()},${i % 4 === 0 ? 1 : 3},r,1,1,30000`).join(';');
+  const lastArchive = archiveDates.at(-1).toISOString();
+  const nextArchive = new Date(today.getTime() + 30 * 86400000).toISOString();
   note('Retry', 'active', '重试时为什么要加随机抖动？', '分散同时到达的请求。', '可靠性');
   note('Index', 'draft', '索引顺序有什么影响？', '决定有序前缀。', '数据库');
   note('Budget', 'rewrite', '如何分配超时预算？', '扣除已用时间。', '可靠性', 'sr_note: 补充案例');
-  note('Archive', 'graduated', '何时可以归档？', '确认已经内化。', '归档');
+  note('Archive', 'graduated', '何时可以归档？', '确认已经内化。', '归档', [
+    'sr_due: ' + JSON.stringify(nextArchive),
+    'sr_state: review',
+    'sr_stability: 30',
+    'sr_difficulty: 5',
+    'sr_reps: 24',
+    'sr_lapses: 6',
+    'sr_last_review: ' + JSON.stringify(lastArchive),
+    'sr_log: ' + JSON.stringify(archiveLog),
+  ].join('\n'));
   if (feature === 'topic-preview') {
     mkdirSync(join(vault, 'Notes'), { recursive: true });
     writeFileSync(join(vault, 'Notes', 'Plain.md'), '# Plain Note\n\nNot a flashcard.\n');
@@ -77,18 +98,6 @@ function seed(token) {
       writeFileSync(file, read(file).replace('sr_status:', 'project: ' + value + '\nsr_status:'));
     }
   }
-  const logs = join(plugin, 'logs');
-  mkdirSync(logs);
-  const today = new Date();
-  if (today.getHours() < 4) today.setDate(today.getDate() - 1);
-  today.setHours(12, 0, 0, 0);
-  const events = Array.from({ length: 24 }, (_, i) => {
-    const at = new Date(today);
-    at.setDate(at.getDate() - 24 + i);
-    return JSON.stringify({ ts: at.toISOString(), cardId: 'qa-Archive', cardPath: 'Cards/Archive.md',
-      rating: i % 4 === 0 ? 1 : 3, state: 'review', elapsedDays: 1, scheduledDays: 1, durationMs: 30000 });
-  });
-  writeFileSync(join(logs, 'seed.jsonl'), events.join('\n') + '\n');
 }
 async function connect() {
   const file = join(profile, 'DevToolsActivePort');
@@ -469,10 +478,8 @@ async function ready() {
   await snapshot('00-ready');
 }
 function disk() {
-  const logs = join(plugin, 'logs');
   const files = readdirSync(vault, {recursive:true,withFileTypes:true})
     .filter(e=>e.isFile() && e.name.endsWith('.md')).map(e=>join(e.parentPath,e.name));
-  for (const f of readdirSync(logs)) if (f.endsWith('.jsonl')) files.push(join(logs, f));
   if (existsSync(join(plugin, 'data.json'))) files.push(join(plugin, 'data.json'));
   return Object.fromEntries(files.sort().map(p=>[relative(vault,p).replaceAll('\\','/'),hash(p)]));
 }
@@ -599,6 +606,11 @@ const journeys = {
     await nav('洞察');
     await trend();
     await snapshot('01-trend');
+    await evaluate('document.querySelector(".rc-model")?.scrollIntoView({ block: "end", behavior: "instant" })');
+    await see('quiet personalization progress visible on trend', visible('.rc-model.is-quiet')
+      + ' && !document.querySelector(".rc-detail")');
+    await snapshot('01-trend-bottom');
+    await evaluate('document.querySelector(".recraft-root")?.scrollTo({ top: 0, behavior: "instant" })');
     await click('.rc-segments button','7 天');
     await see('small sample withheld', contains('.rc-insights','满 20 次') + ' && ' + count('.rc-point') + '===0');
     await snapshot('02-sparse');
@@ -610,7 +622,10 @@ const journeys = {
     await snapshot('03-topics');
     await click('.rc-pages button','日历');
     await see('30 study days',count('.rc-calendar button') + '===30');
-    const yesterday = new Date(JSON.parse(read(join(plugin,'logs','seed.jsonl')).trim().split('\n').at(-1)).ts);
+    const logMatch = read(noteFile('Archive')).match(/^sr_log:\s*"?([^"\r\n]+)"?/m);
+    assert(logMatch, 'Archive seed must carry sr_log');
+    const lastTs = Number(logMatch[1].split(';').at(-1).split(',')[0]);
+    const yesterday = new Date(lastTs);
     const label = (yesterday.getMonth() + 1) + '/' + yesterday.getDate() + ' · 1 次评分';
     await click('.rc-calendar button[aria-label="' + label + '"]');
     await see('one rating on chosen day',count('.rc-record') + '===1 && ' + contains('.rc-record','Archive'));
@@ -878,24 +893,36 @@ const journeys = {
     await see('the pending step is separate from completed work',
       contains('.recraft-counter','1 / 1') + ' && ' + element('.recraft-progress') + '.value===1');
     await snapshot('07-rated');
-    const logs = join(plugin,'logs');
-    const shard = await wait('new device log',()=>readdirSync(logs).find(f=>f!=='seed.jsonl' && f.endsWith('.jsonl')));
-    const raw = await wait('complete JSONL record', () => {
-      const text = read(join(logs, shard));
-      return text.endsWith('\n') && text.trim();
+    const body = await wait('frontmatter schedule and sr_log written', () => {
+      const text = read(noteFile('Retry'));
+      return /^sr_reps: 1\s*$/m.test(text) && /^sr_log:\s*.+$/m.test(text) ? text : null;
     });
-    const entry = JSON.parse(raw);
-    assert.equal(entry.cardId,'qa-Retry');
-    assert.equal(entry.rating,3);
-    assert.equal(entry.state,'new');
-    const body = read(noteFile('Retry'));
-    assert.match(body,/^sr_reps: 1\s*$/m);
-    assert.match(body,/^sr_due: .+/m);
-    assert.equal(entry.cardPath, 'Cards/Retry.md');
-    assert(body.includes(entry.ts), 'Ledger time must match sr_last_review');
+    assert(!existsSync(join(plugin, 'logs')), 'Must not create external logs directory');
+    assert.equal(await evaluate('document.body.classList.contains("recraft-hide-log-property")'), true);
+    assert.match(body, /^sr_reps: 1\s*$/m);
+    assert.match(body, /^sr_due: .+/m);
+    const lastReviewMatch = body.match(/^sr_last_review:\s*"?([^"\r\n]+)"?/m);
+    const logMatch = body.match(/^sr_log:\s*"?([^"\r\n]+)"?/m);
+    assert(lastReviewMatch && logMatch, 'Retry.md must contain sr_last_review and sr_log');
+    const [tsMs, rating, state, elapsed, scheduled, duration] = logMatch[1].split(',');
+    assert.equal(Number(tsMs), Date.parse(lastReviewMatch[1]), 'sr_log timestamp must match sr_last_review');
+    assert.equal(rating, '3');
+    assert.equal(state, 'n');
+    assert.equal(elapsed, '0');
+    assert(Number.isFinite(Number(scheduled)) && Number(scheduled) >= 0);
+    assert(duration !== undefined && Number.isFinite(Number(duration)) && Number(duration) >= 0);
     assert(body.includes(answer));
     writeFileSync(join(evidence,'rated.md'),body);
-    json(join(evidence,'rating.json'),entry);
+    json(join(evidence,'rating.json'),{ ts: new Date(Number(tsMs)).toISOString(), rating: Number(rating), state, elapsed: Number(elapsed), scheduled: Number(scheduled), durationMs: Number(duration) });
+    // Open the rated card note and verify sr_log is hidden in the native Properties panel.
+    await key('o', 'KeyO', 79, 2);
+    await see('quick switcher', visible('.prompt-input:focus'));
+    await type('Retry');
+    await see('Retry selected', contains('.suggestion-item.is-selected', 'Retry'));
+    await key('Enter', 'Enter', 13);
+    await see('Retry active with hidden sr_log property',
+      'app.workspace.getActiveFile()?.path==="Cards/Retry.md" && (() => { const el = document.querySelector(".metadata-property[data-property-key=\\"sr_log\\"]"); return !!el && getComputedStyle(el).display === "none"; })()');
+    await snapshot('08-note-properties');
   },
   async drafts() {
     const draft = () => see('one readable draft',contains('.recraft-triage','索引顺序') +
@@ -1050,21 +1077,13 @@ async function run(feature) {
     json(join(evidence,'after.json'),after);
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k]).sort();
     record('disk-check', { feature, changed });
-    const expected = { priority: ['Cards/Retry.md'], drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
-    if (feature === 'topic-preview') {
-    mkdirSync(join(vault, 'Notes'), { recursive: true });
-    writeFileSync(join(vault, 'Notes', 'Plain.md'), '# Plain Note\n\nNot a flashcard.\n');
-  }
-  if (feature === 'projects') {
+    const expected = { review: ['Cards/Retry.md'], priority: ['Cards/Retry.md'], drafts: ['Cards/Index.md'], rewrite: ['Cards/Budget.md'] };
+    if (feature === 'projects') {
       const newNote = changed.filter(name=>/^Cards\/闪卡 .*\.md$/.test(name));
       assert.equal(newNote.length, 3);
       const required = ['.obsidian/plugins/recraft/data.json','Cards/Index.md',...newNote];
       if (changed.includes('Cards/Retry.md')) required.push('Cards/Retry.md');
       assert.deepEqual(changed, required.sort());
-    } else if (feature === 'review') {
-      assert.equal(changed.length, 2);
-      assert.match(changed[0], /^\.obsidian\/plugins\/recraft\/logs\/dev-[\w-]+\.jsonl$/);
-      assert.equal(changed[1], 'Cards/Retry.md');
     } else if (feature === 'topic-preview') {
       const newNote = changed.filter(name => /^Cards\/闪卡 .*\.md$/.test(name));
       assert.equal(newNote.length, 1);

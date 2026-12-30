@@ -10,7 +10,7 @@ import {
   createTemplateCardForTopic, type CardSpecMode, moveCardToFolder, NotePreviewActions,
   projectForNote, extractLinkSubpath, isExcludedVaultPath, readLatestCardFrontmatter, readLatestCardStatus, resolveInternalLink,
   restoreCardSchedulingState, type ExpectedCardStatus, newCardId, RecraftLeafManager, readSourceExcerpt, resolveCardContextLinks,
-  ReviewLogStore, scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardPriority, writeCardStatus, writeTopicAssignment,
+  scanCardFile, scanVaultCards, writeCardDueDate, writeCardId, writeCardPriority, writeCardStatus, writeTopicAssignment,
 } from './obsidian';
 import { RecraftSettingTab, mergeSettings } from './settings';
 import {
@@ -28,7 +28,6 @@ export default class RecraftPlugin extends Plugin {
   private contextRevision = 0;
   private refreshQueued = false;
   private pendingSettings = Promise.resolve(true);
-  private readonly logStore = new ReviewLogStore(this.app, this.manifest.id);
   private readonly leafManager = new RecraftLeafManager(this.app);
   private readonly previewActions = new NotePreviewActions(
     this.app,
@@ -39,15 +38,20 @@ export default class RecraftPlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.settings = mergeSettings(await this.loadData());
+    this.syncBodyClasses();
     this.registerView(RECRAFT_VIEW_TYPE, leaf => new RecraftView(leaf, this.createHost(leaf)));
     this.addRibbonIcon('layers', 'Open review workspace', () => void this.activateView());
     this.registerCommands();
     this.addSettingTab(new RecraftSettingTab(this.app, this));
     this.app.workspace.onLayoutReady(() => {
+      this.syncBodyClasses();
       this.rebuildIndex();
       this.previewActions.syncAll();
       if (this.settings.openOnStartup) void this.activateView();
     });
+    this.registerEvent(this.app.workspace.on('window-open', (_win, win) => {
+      win.document?.body?.classList.toggle('recraft-hide-log-property', this.settings.hideLogProperty);
+    }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       if (leaf?.view instanceof MarkdownView) this.previewActions.syncView(leaf.view);
     }));
@@ -87,8 +91,24 @@ export default class RecraftPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.syncBodyClasses(false);
     this.previewActions.destroy();
     this.leafManager.reset();
+  }
+
+  private syncBodyClasses(hide = this.settings.hideLogProperty): void {
+    const docs = new Set<Document>();
+    const rootDoc = this.app.workspace.containerEl?.ownerDocument;
+    if (rootDoc) docs.add(rootDoc);
+    if (typeof this.app.workspace.iterateAllLeaves === 'function') {
+      this.app.workspace.iterateAllLeaves(leaf => {
+        const doc = leaf.view?.containerEl?.ownerDocument;
+        if (doc) docs.add(doc);
+      });
+    }
+    for (const doc of docs) {
+      doc.body?.classList.toggle('recraft-hide-log-property', hide);
+    }
   }
 
   private registerCommands(): void {
@@ -200,11 +220,6 @@ export default class RecraftPlugin extends Plugin {
 
   private createHost(leaf: WorkspaceLeaf): RecraftViewHost {
     return {
-      readHistory: async () => {
-        const report = await this.logStore.readHistory();
-        report.entries = report.entries.filter(entry => !isExcludedVaultPath(entry.cardPath, this.settings.excludedFolders));
-        return report;
-      },
       train: Platform.isMobile ? undefined : runOptimizer,
       getSettings: () => this.settings,
       updateSettings: patch => this.updateSettings(patch),
@@ -416,19 +431,14 @@ export default class RecraftPlugin extends Plugin {
     }
     const now = new Date();
     try {
-      const { outcome, current } = await commitCardReview(this.app, file, previous, disk => {
+      const { outcome, current, rawLog } = await commitCardReview(this.app, file, previous, disk => {
         if (disk.id !== card.id) throw new CardConflictError();
         return applyReview(disk.fsrs, card.id, grade, now, {
           ...this.settings, desiredRetention: disk.retentionOverride ?? effectiveRetention,
         });
-      });
-      this.cardMap.set(cardPath, { ...card, ...current, fsrs: outcome.nextState });
+      }, durationMs);
+      this.cardMap.set(cardPath, { ...card, ...current, fsrs: outcome.nextState, rawLog });
       this.refreshOpenViews();
-      const logged = await this.logStore.append({
-        ts: now.toISOString(), cardId: card.id, cardPath, rating: grade, state: current.fsrs?.state ?? 'new',
-        elapsedDays: outcome.elapsedDays, scheduledDays: outcome.scheduledDays, durationMs,
-      });
-      if (!logged) new Notice('评分已保存，本次未能追加复习日志。');
       return outcome;
     } catch (error) {
       if (error instanceof CardConflictError) {
@@ -450,10 +460,9 @@ export default class RecraftPlugin extends Plugin {
       return false;
     }
     try {
-      await restoreCardSchedulingState(this.app, file, previous, expected);
-      this.cardMap.set(cardPath, { ...card, fsrs: previous });
+      const rawLog = await restoreCardSchedulingState(this.app, file, previous, expected);
+      this.cardMap.set(cardPath, { ...card, fsrs: previous, rawLog });
       this.refreshOpenViews();
-      await this.logStore.removeLastMatching(expected.lastReview, cardId);
       return true;
     } catch (error) {
       if (error instanceof CardConflictError) {
@@ -541,7 +550,14 @@ export default class RecraftPlugin extends Plugin {
       return false;
     }
     try {
-      await writeCardId(this.app, file, newCardId(), true);
+      const id = newCardId();
+      await writeCardId(this.app, file, id, true);
+      const current = this.cardMap.get(file.path);
+      if (current) {
+        this.cardMap.set(file.path, { ...current, id, rawLog: undefined });
+        this.rebuildConflicts();
+        this.refreshOpenViews();
+      }
       new Notice('已为「' + file.basename + '」生成新的 ID，它现在是一张独立的卡片。');
       return true;
     } catch {
@@ -623,6 +639,7 @@ export default class RecraftPlugin extends Plugin {
       }
       const projectChanged = this.settings.projectField !== next.projectField;
       this.settings = next;
+      this.syncBodyClasses();
       if (projectChanged || previous.length !== next.excludedFolders.length
         || previous.some((folder, i) => folder !== next.excludedFolders[i])) {
         this.contextRevision++;

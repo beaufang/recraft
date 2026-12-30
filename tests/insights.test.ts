@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SETTINGS as settings, dayDate, fitRequest, indexHistory, insights, mergeReviewLogs, parseReviewLogJsonl,
-  prepareTraining, studyDay, validateFit, type ReviewLogEntry,
+  DEFAULT_SETTINGS as settings, dayDate, fitRequest, indexHistory, insights, mergeReviewLogs, parseCardLog,
+  prepareTraining, serializeCardLogEntry, studyDay, validateFit, type ReviewLogEntry,
 } from '../src/core';
 import { card, now, review, scope } from './core-fixtures';
 
 function event(name: string, time: Date, patch: Partial<ReviewLogEntry> = {}): ReviewLogEntry {
-  return { cardId: 'id-' + name, cardPath: 'old/' + name + '.md', ts: time.toISOString(), rating: 3,
+  return { cardId: 'id-' + name, ts: time.toISOString(), rating: 3,
     state: 'review', durationMs: 15000, scheduledDays: 1, elapsedDays: 1, ...patch };
 }
 const ago = (n: number) => new Date(2026, 11, 26 - n, 8);
@@ -32,9 +32,9 @@ describe('learning insights', () => {
     expect(report.dates[0]?.rows).toEqual([expect.objectContaining({ entry: items[2] })]);
   });
 
-  it('does not match by path, count a duplicate identity, or leak a future event', () => {
+  it('does not match missing or duplicate identities, or leak a future event', () => {
     const cards = [card('A'), card('B'), card('C', { id: 'id-B' })];
-    const index = indexHistory(cards, [event('B', now), event('missing', now, { cardPath: 'A.md' }),
+    const index = indexHistory(cards, [event('B', now), event('missing', now),
       event('A', ago(-2)), event('A', now)], settings, now);
     expect(index).toMatchObject({ unmatched: 2, future: 1 });
     expect(index.rows.map(r => r.card.title)).toEqual(['A']);
@@ -65,14 +65,12 @@ describe('learning insights', () => {
     expect(indexHistory(cards, [], { ...config, vacationMode: true }, now).scheduled).toEqual([]);
   });
 
-  it('reports old path-only rows separately and removes contradictory events across time zones', () => {
+  it('silently skips corrupted sr_log segments and removes contradictory events across time zones', () => {
     const row = event('A', now);
-    const report = { invalid: 0, legacy: 0, conflicts: 0, duplicates: 0 };
-    const raw = [JSON.stringify(row), JSON.stringify({ ...row, cardId: undefined }), '{'].join('\n');
-    expect(parseReviewLogJsonl(raw, report)).toEqual([row]);
+    const raw = [serializeCardLogEntry(row), 'corrupted', '123,9,z'].join(';');
+    expect(parseCardLog(raw, row.cardId)).toEqual([row]);
     const copy = { ...row, ts: row.ts.replace('Z', '+00:00') };
-    expect(mergeReviewLogs([[row, copy], [{ ...copy, rating: 1 }, row]], report)).toEqual([]);
-    expect(report).toEqual({ invalid: 1, legacy: 1, conflicts: 1, duplicates: 1 });
+    expect(mergeReviewLogs([[row, copy], [{ ...copy, rating: 1 }, row]])).toEqual([]);
   });
 });
 
